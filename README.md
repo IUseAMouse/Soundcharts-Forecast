@@ -44,8 +44,8 @@ These credentials will be saved locally in a `.env` file (not versioned).
 1. **Artist Search**: Search for any artist by name
 2. **Data Collection**: Automatic retrieval of Instagram and Spotify metrics
 3. **Local Cache**: Data is saved to avoid repeated API calls
-4. **Forecasting**: 6-month predictions using NBEATS with bootstrap confidence intervals
-5. **Confidence Intervals**: Visualization of quantiles (5%, 25%, 50%, 75%, 95%)
+4. **Forecasting**: 6-month predictions using Granite TTM R2 with bootstrap confidence intervals
+5. **Confidence Intervals**: Visualization of quantiles (50%, 90%)
 
 ## 📁 Project Structure
 
