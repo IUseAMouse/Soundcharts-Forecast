@@ -1,0 +1,226 @@
+<div class="bg-surface rounded-xl p-6 border border-zinc-800">
+    <h3 class="text-lg font-semibold mb-4">
+        Prédiction: {{ target_metric | replace("_", " ") | title }}
+    </h3>
+    
+    <!-- Summary metrics -->
+    <div class="grid grid-cols-3 gap-4 mb-6">
+        <div class="bg-zinc-900 rounded-lg p-4">
+            <p class="text-zinc-500 text-sm">Valeur actuelle</p>
+            <p class="text-xl font-bold">{{ last_value | format_number }}</p>
+        </div>
+        <div class="bg-zinc-900 rounded-lg p-4">
+            <p class="text-zinc-500 text-sm">Prédiction à {{ horizon }}j</p>
+            <p class="text-xl font-bold">{{ final_median | format_number }}</p>
+            <p class="text-sm {{ 'text-green-400' if change_pct > 0 else 'text-red-400' }}">
+                {{ "%+.1f" | format(change_pct) }}%
+            </p>
+        </div>
+        <div class="bg-zinc-900 rounded-lg p-4">
+            <p class="text-zinc-500 text-sm">Intervalle 90%</p>
+            <p class="text-xl font-bold">
+                {{ final_q5 | format_number }} - {{ final_q95 | format_number }}
+            </p>
+        </div>
+    </div>
+    
+    <!-- Forecast chart -->
+    <div style="height: 400px;">
+        <canvas id="forecast-chart"></canvas>
+    </div>
+    
+    <!-- Legend for confidence intervals -->
+    <div class="flex items-center justify-center gap-6 mt-4 text-sm text-zinc-400">
+        <div class="flex items-center gap-2">
+            <span class="w-4 h-4 rounded" style="background: rgba(99, 102, 241, 0.3);"></span>
+            <span>Intervalle 50% (Q25-Q75)</span>
+        </div>
+        <div class="flex items-center gap-2">
+            <span class="w-4 h-4 rounded" style="background: rgba(99, 102, 241, 0.15);"></span>
+            <span>Intervalle 90% (Q5-Q95)</span>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    var ctx = document.getElementById('forecast-chart');
+    if (!ctx) return;
+    
+    var historical = {{ historical_data | tojson | safe }};
+    var forecast = {{ forecast_data | tojson | safe }};
+    
+    if (window.forecastChart) {
+        window.forecastChart.destroy();
+    }
+    
+    // Prepare data points
+    var historicalPoints = [];
+    for (var i = 0; i < historical.dates.length; i++) {
+        historicalPoints.push({ x: historical.dates[i], y: historical.values[i] });
+    }
+    
+    var forecastMedianPoints = [];
+    var forecastQ5Points = [];
+    var forecastQ25Points = [];
+    var forecastQ75Points = [];
+    var forecastQ95Points = [];
+    
+    for (var j = 0; j < forecast.dates.length; j++) {
+        forecastMedianPoints.push({ x: forecast.dates[j], y: forecast.median[j] });
+        forecastQ5Points.push({ x: forecast.dates[j], y: forecast.q5[j] });
+        forecastQ25Points.push({ x: forecast.dates[j], y: forecast.q25[j] });
+        forecastQ75Points.push({ x: forecast.dates[j], y: forecast.q75[j] });
+        forecastQ95Points.push({ x: forecast.dates[j], y: forecast.q95[j] });
+    }
+    
+    window.forecastChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            datasets: [
+                // Q5 lower bound (invisible line, anchor for Q95 fill)
+                {
+                    label: 'Q5',
+                    data: forecastQ5Points,
+                    borderColor: 'transparent',
+                    backgroundColor: 'transparent',
+                    pointRadius: 0,
+                    fill: false,
+                    order: 6
+                },
+                // Q95 upper bound (fills down to Q5)
+                {
+                    label: 'Intervalle 90%',
+                    data: forecastQ95Points,
+                    borderColor: 'rgba(99, 102, 241, 0.3)',
+                    backgroundColor: 'rgba(99, 102, 241, 0.15)',
+                    borderWidth: 1,
+                    pointRadius: 0,
+                    fill: '-1',
+                    order: 5
+                },
+                // Q25 lower bound (invisible line, anchor for Q75 fill)
+                {
+                    label: 'Q25',
+                    data: forecastQ25Points,
+                    borderColor: 'transparent',
+                    backgroundColor: 'transparent',
+                    pointRadius: 0,
+                    fill: false,
+                    order: 4
+                },
+                // Q75 upper bound (fills down to Q25)
+                {
+                    label: 'Intervalle 50%',
+                    data: forecastQ75Points,
+                    borderColor: 'rgba(99, 102, 241, 0.5)',
+                    backgroundColor: 'rgba(99, 102, 241, 0.25)',
+                    borderWidth: 1,
+                    pointRadius: 0,
+                    fill: '-1',
+                    order: 3
+                },
+                // Historical line
+                {
+                    label: 'Historique',
+                    data: historicalPoints,
+                    borderColor: '#ffffff',
+                    backgroundColor: 'transparent',
+                    borderWidth: 2,
+                    pointRadius: 0,
+                    fill: false,
+                    order: 2
+                },
+                // Forecast median line
+                {
+                    label: 'Prédiction (médiane)',
+                    data: forecastMedianPoints,
+                    borderColor: '#6366f1',
+                    backgroundColor: 'transparent',
+                    borderWidth: 3,
+                    pointRadius: 0,
+                    fill: false,
+                    order: 1
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: {
+                intersect: false,
+                mode: 'index'
+            },
+            plugins: {
+                legend: {
+                    position: 'top',
+                    labels: {
+                        color: '#a1a1aa',
+                        filter: function(item) {
+                            // Hide Q5 and Q25 from legend (they're just anchors)
+                            return item.text !== 'Q5' && item.text !== 'Q25';
+                        }
+                    }
+                },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            var label = context.dataset.label || '';
+                            if (label === 'Q5' || label === 'Q25') {
+                                return null;
+                            }
+                            var value = context.parsed.y;
+                            if (value !== null) {
+                                value = value.toLocaleString('fr-FR', { maximumFractionDigits: 0 });
+                            }
+                            return label + ': ' + value;
+                        }
+                    }
+                },
+                annotation: {
+                    annotations: {
+                        forecastLine: {
+                            type: 'line',
+                            xMin: historical.dates[historical.dates.length - 1],
+                            xMax: historical.dates[historical.dates.length - 1],
+                            borderColor: '#a1a1aa',
+                            borderWidth: 2,
+                            borderDash: [5, 5],
+                            label: {
+                                display: true,
+                                content: 'Début prédiction',
+                                position: 'start',
+                                backgroundColor: 'rgba(0,0,0,0.7)',
+                                color: '#a1a1aa',
+                                font: { size: 10 }
+                            }
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    type: 'time',
+                    time: { 
+                        unit: 'month',
+                        displayFormats: {
+                            month: 'MMM yyyy'
+                        }
+                    },
+                    grid: { color: '#2a2a2a' },
+                    ticks: { color: '#a1a1aa' }
+                },
+                y: {
+                    grid: { color: '#2a2a2a' },
+                    ticks: { 
+                        color: '#a1a1aa',
+                        callback: function(value) {
+                            return value.toLocaleString('fr-FR', { maximumFractionDigits: 0 });
+                        }
+                    }
+                }
+            }
+        }
+    });
+})();
+</script>

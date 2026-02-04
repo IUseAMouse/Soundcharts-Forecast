@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+
+{% block title %}Connexion - Soundcharts Forecast{% endblock %}
+
+{% block body %}
+<div class="min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-md">
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <div class="text-5xl mb-4">🎵</div>
+            <h1 class="text-3xl font-bold gradient-text mb-2">Soundcharts Forecast</h1>
+            <p class="text-zinc-500">Connectez-vous avec vos identifiants API</p>
+        </div>
+        
+        <!-- Error message -->
+        {% if error %}
+        <div class="bg-red-500/10 border border-red-500/30 rounded-lg p-4 mb-6">
+            <p class="text-red-400">❌ {{ error }}</p>
+        </div>
+        {% endif %}
+        
+        <!-- Existing credentials option -->
+        {% if has_existing_creds %}
+        <div class="bg-surface rounded-xl p-6 mb-6 border border-zinc-800">
+            <p class="text-zinc-300 mb-4">🔑 Des identifiants sont déjà enregistrés.</p>
+            <div class="flex gap-3">
+                <form action="/auth/login-existing" method="post" class="flex-1">
+                    <button type="submit" 
+                            class="w-full bg-gradient-to-r from-primary to-secondary 
+                                   text-white font-semibold py-3 px-6 rounded-lg
+                                   hover:opacity-90 transition-opacity">
+                        Utiliser les identifiants existants
+                    </button>
+                </form>
+            </div>
+        </div>
+        <div class="relative my-6">
+            <div class="absolute inset-0 flex items-center">
+                <div class="w-full border-t border-zinc-800"></div>
+            </div>
+            <div class="relative flex justify-center text-sm">
+                <span class="px-2 bg-zinc-950 text-zinc-500">ou</span>
+            </div>
+        </div>
+        {% endif %}
+        
+        <!-- Login form -->
+        <form action="/auth/login" method="post" class="bg-surface rounded-xl p-6 border border-zinc-800">
+            <h2 class="text-lg font-semibold mb-6">🔐 Identifiants API</h2>
+            
+            <div class="space-y-4">
+                <div>
+                    <label for="app_id" class="block text-sm font-medium text-zinc-400 mb-2">
+                        App ID
+                    </label>
+                    <input type="text" 
+                           id="app_id" 
+                           name="app_id" 
+                           required
+                           placeholder="VOTRENOM-API-123456"
+                           class="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-4 py-3
+                                  focus:border-primary focus:ring-1 focus:ring-primary outline-none
+                                  transition-colors">
+                </div>
+                
+                <div>
+                    <label for="api_key" class="block text-sm font-medium text-zinc-400 mb-2">
+                        API Key
+                    </label>
+                    <input type="password" 
+                           id="api_key" 
+                           name="api_key" 
+                           required
+                           placeholder="Votre clé API secrète"
+                           class="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-4 py-3
+                                  focus:border-primary focus:ring-1 focus:ring-primary outline-none
+                                  transition-colors">
+                </div>
+                
+                <div class="flex items-center gap-2">
+                    <input type="checkbox" 
+                           id="save_credentials" 
+                           name="save_credentials"
+                           value="true"
+                           class="rounded border-zinc-700 bg-zinc-900 text-primary focus:ring-primary">
+                    <label for="save_credentials" class="text-sm text-zinc-400">
+                        Sauvegarder les identifiants localement
+                    </label>
+                </div>
+            </div>
+            
+            <div class="bg-primary/10 border border-primary/30 rounded-lg p-4 mt-6">
+                <p class="text-sm text-zinc-400">
+                    🔒 <strong>Sécurité :</strong> Vos identifiants sont stockés uniquement 
+                    sur votre machine et ne sont jamais envoyés ailleurs.
+                </p>
+            </div>
+            
+            <button type="submit" 
+                    class="w-full mt-6 bg-gradient-to-r from-primary to-secondary 
+                           text-white font-semibold py-3 px-6 rounded-lg
+                           hover:opacity-90 transition-opacity">
+                Se connecter
+            </button>
+        </form>
+        
+        <!-- Help -->
+        <details class="mt-6">
+            <summary class="text-zinc-500 cursor-pointer hover:text-zinc-300 text-sm">
+                ❓ Où trouver mes identifiants ?
+            </summary>
+            <div class="mt-3 bg-surface rounded-lg p-4 text-sm text-zinc-400">
+                <ol class="list-decimal list-inside space-y-1">
+                    <li>Connectez-vous à votre compte Soundcharts</li>
+                    <li>Accédez aux paramètres de votre compte</li>
+                    <li>Dans la section "API", vous trouverez votre App ID et API Key</li>
+                </ol>
+            </div>
+        </details>
+    </div>
+</div>
+{% endblock %}

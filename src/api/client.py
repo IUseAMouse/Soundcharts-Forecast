@@ -112,7 +112,7 @@ class SoundchartsClient:
         Returns:
             List of matching artists
         """
-        response = self._request("GET", f"/api/v2/artist/search/{term}")
+        response = self._request("GET", f"/api/v2/artist/search/{term}", params={"limit": 20},)
         result = ArtistSearchResult.model_validate(response)
         return result.items
 
@@ -183,7 +183,7 @@ class SoundchartsClient:
         if end_date is None:
             end_date = datetime.now()
         if start_date is None:
-            start_date = end_date - timedelta(days=180)
+            start_date = end_date - timedelta(days=365)
 
         params = {
             "startDate": start_date.strftime("%Y-%m-%d"),

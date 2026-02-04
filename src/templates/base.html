@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Soundcharts Forecast{% endblock %}</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#6366f1',
+                        secondary: '#8b5cf6',
+                        surface: '#1a1a1a',
+                        'surface-light': '#2a2a2a',
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- HTMX -->
+    <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+    
+    <!-- Alpine.js -->
+    <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns"></script>
+    
+    <style>
+        [x-cloak] { display: none !important; }
+        
+        .htmx-request .htmx-indicator {
+            display: inline-block;
+        }
+        .htmx-indicator {
+            display: none;
+        }
+        
+        /* Loading spinner */
+        .spinner {
+            border: 3px solid #2a2a2a;
+            border-top: 3px solid #6366f1;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        /* Gradient text */
+        .gradient-text {
+            background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        /* HTMX loading indicators */
+        .htmx-indicator {
+            display: none;
+        }
+
+        .htmx-request .htmx-indicator,
+        .htmx-request.htmx-indicator {
+            display: block;
+        }
+
+        /* Hide result container during loading */
+        .htmx-request ~ #forecast-result,
+        .htmx-request + #forecast-result {
+            display: none;
+        }
+
+        /* Disabled button state */
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+}
+    </style>
+    
+    {% block head %}{% endblock %}
+</head>
+<body class="bg-zinc-950 text-white min-h-screen">
+    {% block body %}
+    <div class="flex min-h-screen">
+        <!-- Sidebar -->
+        {% if request.session.get('authenticated') %}
+        <aside class="w-64 bg-surface border-r border-zinc-800 p-4 flex flex-col">
+            <div class="mb-8">
+                <h1 class="text-xl font-bold gradient-text">🎵 Soundcharts</h1>
+                <p class="text-zinc-500 text-sm">Forecast</p>
+            </div>
+            
+            <nav class="flex-1 space-y-2">
+                <a href="/search" 
+                   class="flex items-center gap-3 px-4 py-2 rounded-lg hover:bg-surface-light transition-colors
+                          {% if '/search' in request.url.path %}bg-surface-light text-primary{% else %}text-zinc-400{% endif %}">
+                    <span>🔍</span> Rechercher
+                </a>
+            </nav>
+            
+            <div class="border-t border-zinc-800 pt-4 mt-4">
+                <div class="text-xs text-zinc-500 mb-2" 
+                     hx-get="/api/storage-stats" 
+                     hx-trigger="load"
+                     hx-swap="innerHTML">
+                    Chargement stats...
+                </div>
+                <a href="/auth/logout" 
+                   class="flex items-center gap-2 text-zinc-400 hover:text-white text-sm">
+                    🚪 Déconnexion
+                </a>
+            </div>
+        </aside>
+        {% endif %}
+        
+        <!-- Main content -->
+        <main class="flex-1 p-8">
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+    {% endblock %}
+    
+    {% block scripts %}{% endblock %}
+</body>
+</html>

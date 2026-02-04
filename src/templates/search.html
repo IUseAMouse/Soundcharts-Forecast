@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+
+{% block title %}Rechercher - Soundcharts Forecast{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto">
+    <h1 class="text-2xl font-bold mb-6">🔍 Rechercher un artiste</h1>
+    
+    <!-- Search form -->
+    <div class="flex gap-3 mb-8">
+        <input type="text" 
+               id="search-input"
+               name="q"
+               placeholder="Ex: Daft Punk, Taylor Swift, Stromae..."
+               class="flex-1 bg-surface border border-zinc-700 rounded-xl px-4 py-3
+                      focus:border-primary focus:ring-1 focus:ring-primary outline-none"
+               hx-get="/search/results"
+               hx-trigger="keyup changed delay:300ms, search"
+               hx-target="#search-results"
+               hx-indicator="#search-spinner">
+        <button type="button"
+                onclick="htmx.trigger('#search-input', 'search')"
+                class="bg-gradient-to-r from-primary to-secondary text-white 
+                       font-semibold px-6 rounded-xl hover:opacity-90 transition-opacity">
+            Rechercher
+        </button>
+        <div id="search-spinner" class="htmx-indicator flex items-center">
+            <div class="spinner"></div>
+        </div>
+    </div>
+    
+    <!-- Search results -->
+    <div id="search-results">
+        {% if results %}
+            {% include "partials/search_results.html" %}
+        {% endif %}
+    </div>
+    
+    <!-- Cached artists -->
+    {% if cached_artists and not search_term %}
+    <div class="mt-8">
+        <h2 class="text-lg font-semibold mb-4 text-zinc-400">📁 Artistes en cache</h2>
+        <p class="text-sm text-zinc-500 mb-4">Ces artistes ont déjà des données enregistrées localement.</p>
+        
+        <div class="space-y-3">
+            {% for artist in cached_artists %}
+            <a href="/artist/{{ artist.uuid }}" 
+               class="flex items-center justify-between bg-surface hover:bg-surface-light 
+                      border border-zinc-800 rounded-xl p-4 transition-colors group">
+                <div class="flex items-center gap-4">
+                    <div class="w-12 h-12 rounded-full bg-gradient-to-br from-primary to-secondary 
+                                flex items-center justify-center text-xl">
+                        🎤
+                    </div>
+                    <div>
+                        <h3 class="font-semibold">{{ artist.name }}</h3>
+                        <p class="text-sm text-zinc-500">
+                            {% if artist.country_code %}{{ artist.country_code }}{% endif %}
+                            {% if artist.career_stage %} • {{ artist.career_stage | replace("_", " ") | title }}{% endif %}
+                        </p>
+                    </div>
+                </div>
+                <span class="text-zinc-500 group-hover:text-primary transition-colors">
+                    →
+                </span>
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+    
+    <!-- Empty state -->
+    {% if not cached_artists and not search_term %}
+    <div class="text-center py-16 text-zinc-500">
+        <div class="text-5xl mb-4">🎵</div>
+        <p class="text-lg">Entrez le nom d'un artiste pour commencer</p>
+        <p class="text-sm mt-2">
+            Vous pourrez ensuite visualiser ses métriques Instagram et Spotify,<br>
+            et générer des prédictions sur les prochains mois.
+        </p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

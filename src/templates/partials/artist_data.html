@@ -1,0 +1,312 @@
+<!-- Success notification -->
+<div class="bg-green-500/10 border border-green-500/30 rounded-lg p-4 mb-6" 
+     x-data="{ show: true }"
+     x-show="show"
+     x-init="setTimeout(() => show = false, 3000)">
+    <p class="text-green-400">✅ Données chargées avec succès !</p>
+</div>
+
+<!-- Data summary -->
+<div class="grid grid-cols-2 gap-6 mb-8">
+    <div class="bg-surface rounded-xl p-6 border border-zinc-800">
+        <div class="flex items-center gap-2 mb-4">
+            <span class="bg-pink-500/20 text-pink-400 px-3 py-1 rounded-full text-sm">📸 Instagram</span>
+        </div>
+        <p class="text-2xl font-bold">{{ instagram_count }}</p>
+        <p class="text-zinc-500 text-sm">points de données</p>
+    </div>
+    
+    <div class="bg-surface rounded-xl p-6 border border-zinc-800">
+        <div class="flex items-center gap-2 mb-4">
+            <span class="bg-green-500/20 text-green-400 px-3 py-1 rounded-full text-sm">🎧 Spotify</span>
+        </div>
+        <p class="text-2xl font-bold">{{ spotify_count }}</p>
+        <p class="text-zinc-500 text-sm">points de données</p>
+    </div>
+</div>
+
+<!-- Current metrics -->
+<h2 class="text-xl font-semibold mb-4">📈 Métriques actuelles</h2>
+<div class="grid grid-cols-4 gap-4 mb-8">
+    <div class="bg-surface rounded-xl p-4 border border-zinc-800">
+        <p class="text-zinc-500 text-sm mb-1">📸 IG Followers</p>
+        <p class="text-2xl font-bold">{{ metrics.get('instagram_followers') | format_number }}</p>
+        {% if changes.get('instagram_followers') %}
+        <p class="text-sm {{ 'text-green-400' if changes.get('instagram_followers', 0) > 0 else 'text-red-400' }}">
+            {{ "%+.1f" | format(changes.get('instagram_followers', 0)) }}% (30j)
+        </p>
+        {% endif %}
+    </div>
+    
+    <div class="bg-surface rounded-xl p-4 border border-zinc-800">
+        <p class="text-zinc-500 text-sm mb-1">🎧 Spotify Followers</p>
+        <p class="text-2xl font-bold">{{ metrics.get('spotify_followers') | format_number }}</p>
+        {% if changes.get('spotify_followers') %}
+        <p class="text-sm {{ 'text-green-400' if changes.get('spotify_followers', 0) > 0 else 'text-red-400' }}">
+            {{ "%+.1f" | format(changes.get('spotify_followers', 0)) }}% (30j)
+        </p>
+        {% endif %}
+    </div>
+    
+    <div class="bg-surface rounded-xl p-4 border border-zinc-800">
+        <p class="text-zinc-500 text-sm mb-1">👂 Monthly Listeners</p>
+        <p class="text-2xl font-bold">{{ metrics.get('spotify_listeners') | format_number }}</p>
+        {% if changes.get('spotify_listeners') %}
+        <p class="text-sm {{ 'text-green-400' if changes.get('spotify_listeners', 0) > 0 else 'text-red-400' }}">
+            {{ "%+.1f" | format(changes.get('spotify_listeners', 0)) }}% (30j)
+        </p>
+        {% endif %}
+    </div>
+    
+    <div class="bg-surface rounded-xl p-4 border border-zinc-800">
+        <p class="text-zinc-500 text-sm mb-1">🔄 Conversion Rate</p>
+        <p class="text-2xl font-bold">
+            {% if metrics.get('spotify_conversion_rate') %}
+                {{ "%.1f" | format(metrics.get('spotify_conversion_rate')) }}%
+            {% else %}
+                N/A
+            {% endif %}
+        </p>
+        {% if changes.get('spotify_conversion_rate') %}
+        <p class="text-sm {{ 'text-green-400' if changes.get('spotify_conversion_rate', 0) > 0 else 'text-red-400' }}">
+            {{ "%+.1f" | format(changes.get('spotify_conversion_rate', 0)) }}% (30j)
+        </p>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Tabs -->
+<div x-data="{ tab: 'history' }" class="mb-8">
+    <!-- Tab buttons -->
+    <div class="flex gap-2 mb-6">
+        <button type="button"
+                x-on:click="tab = 'history'"
+                x-bind:class="tab === 'history' ? 'bg-gradient-to-r from-primary to-secondary text-white' : 'bg-surface text-zinc-400 hover:bg-surface-light'"
+                class="px-4 py-2 rounded-lg font-medium transition-colors">
+            📊 Historique
+        </button>
+        <button type="button"
+                x-on:click="tab = 'forecast'"
+                x-bind:class="tab === 'forecast' ? 'bg-gradient-to-r from-primary to-secondary text-white' : 'bg-surface text-zinc-400 hover:bg-surface-light'"
+                class="px-4 py-2 rounded-lg font-medium transition-colors">
+            🔮 Forecast
+        </button>
+        <button type="button"
+                x-on:click="tab = 'data'"
+                x-bind:class="tab === 'data' ? 'bg-gradient-to-r from-primary to-secondary text-white' : 'bg-surface text-zinc-400 hover:bg-surface-light'"
+                class="px-4 py-2 rounded-lg font-medium transition-colors">
+            📋 Données brutes
+        </button>
+    </div>
+    
+    <!-- History tab -->
+    <div x-show="tab === 'history'" x-cloak>
+        <div class="bg-surface rounded-xl p-6 border border-zinc-800">
+            <h3 class="text-lg font-semibold mb-4">Évolution des métriques</h3>
+            <div style="height: 400px;">
+                <canvas id="history-chart"></canvas>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Forecast tab -->
+    <div x-show="tab === 'forecast'" x-cloak>
+        <div class="bg-surface rounded-xl p-6 border border-zinc-800 mb-6">
+            <h3 class="text-lg font-semibold mb-2">🔮 Prédictions Chronos-2 (Zero-Shot)</h3>
+            <p class="text-zinc-500 text-sm mb-6">
+                Prédictions générées avec Amazon Chronos-2, un modèle foundation 120M paramètres.
+                ⚡ Zero-shot = pas d'entraînement, quantiles natifs jusqu'à 1024 jours !
+            </p>
+            
+            <form id="forecast-form"
+                  hx-post="/artist/{{ uuid }}/forecast"
+                  hx-target="#forecast-result"
+                  hx-indicator="#forecast-loading"
+                  hx-disabled-elt="#forecast-submit-btn"
+                  class="flex items-end gap-6 flex-wrap">
+                
+                <div>
+                    <label for="target_metric" class="block text-sm text-zinc-400 mb-2">Métrique</label>
+                    <select id="target_metric" 
+                            name="target_metric" 
+                            class="bg-zinc-900 border border-zinc-700 rounded-lg px-4 py-2 text-white">
+                        {% for metric, count in available_metrics %}
+                        <option value="{{ metric }}">
+                            {{ metric | replace("_", " ") | title }} ({{ count }} pts)
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                
+                <div>
+                    <label for="horizon" class="block text-sm text-zinc-400 mb-2">Horizon (jours)</label>
+                    <select id="horizon" 
+                            name="horizon" 
+                            class="bg-zinc-900 border border-zinc-700 rounded-lg px-4 py-2 text-white">
+                        <option value="30">30 jours</option>
+                        <option value="60">60 jours</option>
+                        <option value="90" selected>90 jours</option>
+                        <option value="180">180 jours</option>
+                        <option value="365">365 jours</option>
+                    </select>
+                </div>
+                
+                <input type="hidden" name="lookback_days" value="{{ lookback_days }}">
+                
+                <button type="submit"
+                        id="forecast-submit-btn"
+                        class="bg-gradient-to-r from-primary to-secondary text-white font-semibold px-6 py-2 rounded-lg hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed">
+                    🚀 Générer
+                </button>
+            </form>
+        </div>
+        
+        <!-- Loading indicator (shown during request) -->
+        <div id="forecast-loading" class="htmx-indicator">
+            <div class="bg-surface rounded-xl p-8 border border-zinc-800 text-center">
+                <div class="inline-block mb-4">
+                    <svg class="animate-spin h-10 w-10 text-primary" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                </div>
+                <p class="text-lg font-medium text-zinc-300">🔮 Génération du forecast en cours...</p>
+                <p class="text-sm text-zinc-500 mt-2">Chronos-2 analyse vos données historiques</p>
+            </div>
+        </div>
+        
+        <div id="forecast-result"></div>
+    </div>
+    
+    <!-- Data tab -->
+    <div x-show="tab === 'data'" x-cloak>
+        <div class="bg-surface rounded-xl p-6 border border-zinc-800">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-lg font-semibold">📋 Données brutes</h3>
+                <a href="/artist/{{ uuid }}/export-csv?lookback_days={{ lookback_days }}"
+                   class="bg-surface-light hover:bg-zinc-700 px-4 py-2 rounded-lg text-sm transition-colors">
+                    📥 Télécharger CSV
+                </a>
+            </div>
+            
+            <div class="overflow-x-auto max-h-96">
+                <table class="w-full text-sm">
+                    <thead class="text-zinc-400 border-b border-zinc-800">
+                        <tr>
+                            <th class="text-left py-2 px-3">Date</th>
+                            <th class="text-right py-2 px-3">IG Followers</th>
+                            <th class="text-right py-2 px-3">Spotify Followers</th>
+                            <th class="text-right py-2 px-3">Monthly Listeners</th>
+                            <th class="text-right py-2 px-3">Conversion</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for i in range(chart_data.dates | length) %}
+                        <tr class="border-b border-zinc-800/50 hover:bg-surface-light">
+                            <td class="py-2 px-3">{{ chart_data.dates[i] }}</td>
+                            <td class="text-right py-2 px-3">
+                                {% if chart_data.instagram_followers and chart_data.instagram_followers[i] %}
+                                    {{ chart_data.instagram_followers[i] | format_number }}
+                                {% else %}
+                                    -
+                                {% endif %}
+                            </td>
+                            <td class="text-right py-2 px-3">
+                                {% if chart_data.spotify_followers and chart_data.spotify_followers[i] %}
+                                    {{ chart_data.spotify_followers[i] | format_number }}
+                                {% else %}
+                                    -
+                                {% endif %}
+                            </td>
+                            <td class="text-right py-2 px-3">
+                                {% if chart_data.spotify_listeners and chart_data.spotify_listeners[i] %}
+                                    {{ chart_data.spotify_listeners[i] | format_number }}
+                                {% else %}
+                                    -
+                                {% endif %}
+                            </td>
+                            <td class="text-right py-2 px-3">-</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Chart.js initialization -->
+<script>
+(function() {
+    var ctx = document.getElementById('history-chart');
+    if (!ctx) return;
+    
+    var chartData = {{ chart_data | tojson | safe }};
+    
+    if (window.historyChart) {
+        window.historyChart.destroy();
+    }
+    
+    window.historyChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: chartData.dates,
+            datasets: [
+                {
+                    label: 'Instagram Followers',
+                    data: chartData.instagram_followers || [],
+                    borderColor: '#E4405F',
+                    backgroundColor: 'rgba(228, 64, 95, 0.1)',
+                    fill: false,
+                    tension: 0.1,
+                    spanGaps: true
+                },
+                {
+                    label: 'Spotify Followers',
+                    data: chartData.spotify_followers || [],
+                    borderColor: '#1DB954',
+                    backgroundColor: 'rgba(29, 185, 84, 0.1)',
+                    fill: false,
+                    tension: 0.1,
+                    spanGaps: true
+                },
+                {
+                    label: 'Monthly Listeners',
+                    data: chartData.spotify_listeners || [],
+                    borderColor: '#6366f1',
+                    backgroundColor: 'rgba(99, 102, 241, 0.1)',
+                    fill: false,
+                    tension: 0.1,
+                    spanGaps: true
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: {
+                intersect: false,
+                mode: 'index'
+            },
+            plugins: {
+                legend: {
+                    position: 'top',
+                    labels: { color: '#a1a1aa' }
+                }
+            },
+            scales: {
+                x: {
+                    type: 'time',
+                    time: { unit: 'month' },
+                    grid: { color: '#2a2a2a' },
+                    ticks: { color: '#a1a1aa' }
+                },
+                y: {
+                    grid: { color: '#2a2a2a' },
+                    ticks: { color: '#a1a1aa' }
+                }
+            }
+        }
+    });
+})();
+</script>

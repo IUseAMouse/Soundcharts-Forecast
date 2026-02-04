@@ -1,0 +1,47 @@
+{% if error %}
+<div class="bg-red-500/10 border border-red-500/30 rounded-lg p-4">
+    <p class="text-red-400">{{ error }}</p>
+</div>
+{% elif results %}
+<h2 class="text-lg font-semibold mb-4">Résultats ({{ results | length }})</h2>
+
+<div class="space-y-3">
+    {% for artist in results %}
+    <a href="/artist/{{ artist.uuid }}" 
+       class="flex items-center gap-4 bg-surface hover:bg-surface-light 
+              border border-zinc-800 rounded-xl p-4 transition-colors group">
+        
+        <!-- Image -->
+        {% if artist.image_url %}
+        <img src="{{ artist.image_url }}" 
+             alt="{{ artist.name }}"
+             class="w-16 h-16 rounded-full object-cover">
+        {% else %}
+        <div class="w-16 h-16 rounded-full bg-gradient-to-br from-primary to-secondary 
+                    flex items-center justify-center text-2xl">
+            🎤
+        </div>
+        {% endif %}
+        
+        <!-- Info -->
+        <div class="flex-1">
+            <h3 class="font-semibold text-lg">{{ artist.name }}</h3>
+            <p class="text-sm text-zinc-500">
+                {% if artist.country_code %}🌍 {{ artist.country_code }}{% endif %}
+                {% if artist.career_stage %} • 📈 {{ artist.career_stage | replace("_", " ") | title }}{% endif %}
+                {% if artist.growth_level %} • 🚀 {{ artist.growth_level | replace("_", " ") | title }}{% endif %}
+            </p>
+        </div>
+        
+        <!-- Arrow -->
+        <span class="text-zinc-500 group-hover:text-primary transition-colors text-xl">
+            →
+        </span>
+    </a>
+    {% endfor %}
+</div>
+{% elif search_term %}
+<div class="text-center py-8 text-zinc-500">
+    <p>Aucun artiste trouvé pour "{{ search_term }}"</p>
+</div>
+{% endif %}

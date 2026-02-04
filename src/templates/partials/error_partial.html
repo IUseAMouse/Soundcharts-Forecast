@@ -1,0 +1,11 @@
+<div class="bg-red-500/10 border border-red-500/30 rounded-xl p-6">
+    <h3 class="text-red-400 font-semibold mb-2">❌ Erreur</h3>
+    <p class="text-zinc-300 mb-4">{{ error }}</p>
+    
+    {% if traceback %}
+    <details>
+        <summary class="text-zinc-500 cursor-pointer text-sm">🔧 Détails techniques</summary>
+        <pre class="mt-2 bg-zinc-900 p-4 rounded-lg overflow-x-auto text-xs">{{ traceback }}</pre>
+    </details>
+    {% endif %}
+</div>
