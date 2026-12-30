@@ -24,24 +24,19 @@
     </script>
     
     <!-- HTMX -->
-    <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+    <script src="https://unpkg.com/htmx.org@1.9.12"></script>
     
     <!-- Alpine.js -->
-    <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script defer src="https://unpkg.com/alpinejs@3.14.1/dist/cdn.min.js"></script>
     
     <!-- Chart.js -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+    
+    <script src="/static/app.js"></script>
     
     <style>
         [x-cloak] { display: none !important; }
-        
-        .htmx-request .htmx-indicator {
-            display: inline-block;
-        }
-        .htmx-indicator {
-            display: none;
-        }
         
         /* Loading spinner */
         .spinner {
@@ -74,17 +69,11 @@
             display: block;
         }
 
-        /* Hide result container during loading */
-        .htmx-request ~ #forecast-result,
-        .htmx-request + #forecast-result {
-            display: none;
-        }
-
         /* Disabled button state */
         button:disabled {
             opacity: 0.5;
             cursor: not-allowed;
-}
+        }
     </style>
     
     {% block head %}{% endblock %}
@@ -93,7 +82,7 @@
     {% block body %}
     <div class="flex min-h-screen">
         <!-- Sidebar -->
-        {% if request.session.get('authenticated') %}
+        {% if is_authenticated(request) %}
         <aside class="w-64 bg-surface border-r border-zinc-800 p-4 flex flex-col">
             <div class="mb-8">
                 <h1 class="text-xl font-bold gradient-text">🎵 Soundcharts</h1>
@@ -101,7 +90,7 @@
             </div>
             
             <nav class="flex-1 space-y-2">
-                <a href="/search" 
+                <a href="/search/" 
                    class="flex items-center gap-3 px-4 py-2 rounded-lg hover:bg-surface-light transition-colors
                           {% if '/search' in request.url.path %}bg-surface-light text-primary{% else %}text-zinc-400{% endif %}">
                     <span>🔍</span> Rechercher

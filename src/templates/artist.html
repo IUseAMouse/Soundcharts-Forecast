@@ -6,7 +6,7 @@
 <div class="max-w-6xl mx-auto">
     <!-- Header -->
     <div class="flex items-start gap-6 mb-8">
-        <a href="/search" 
+        <a href="/search/" 
            class="bg-surface hover:bg-surface-light border border-zinc-800 
                   rounded-lg px-4 py-2 transition-colors">
             ← Retour
@@ -41,50 +41,63 @@
     <form hx-post="/artist/{{ artist.uuid }}/load-data"
           hx-target="#artist-data"
           hx-indicator="#load-spinner"
+          hx-disabled-elt="#load-button"
           class="bg-surface rounded-xl p-6 border border-zinc-800 mb-8">
-        <div class="flex items-end gap-6">
-            <div class="flex items-center gap-3">
-                <input type="checkbox" 
-                       id="force_refresh" 
-                       name="force_refresh"
-                       value="true"
-                       class="rounded border-zinc-700 bg-zinc-900 text-primary focus:ring-primary">
-                <label for="force_refresh" class="text-sm text-zinc-400">
-                    Forcer le rafraîchissement
-                </label>
-            </div>
-            
+        <div class="flex items-end gap-6 flex-wrap">
             <div>
-                <label for="lookback_days" class="block text-sm text-zinc-400 mb-2">
-                    Période historique
-                </label>
-                <select id="lookback_days" 
-                        name="lookback_days"
+                <label for="lookback" class="block text-sm text-zinc-400 mb-2">Historique</label>
+                <select id="lookback" name="lookback"
                         class="bg-zinc-900 border border-zinc-700 rounded-lg px-4 py-2">
-                    <option value="90">90 jours (3 mois)</option>
-                    <option value="180">180 jours (6 mois)</option>
-                    <option value="365" selected>365 jours (1 an)</option>
-                    <option value="730">730 jours (2 ans)</option>
+                    <option value="max" selected>Maximum disponible</option>
+                    <option value="1095">3 ans</option>
+                    <option value="730">2 ans</option>
+                    <option value="365">1 an</option>
+                    <option value="90">3 mois</option>
                 </select>
             </div>
-            
-            <button type="submit"
+            <button type="submit" id="load-button"
                     class="bg-gradient-to-r from-primary to-secondary text-white 
                            font-semibold px-6 py-2 rounded-lg hover:opacity-90 transition-opacity
                            flex items-center gap-2">
-                <span id="load-spinner" class="htmx-indicator">
-                    <div class="spinner w-5 h-5"></div>
-                </span>
-                Charger les données
+                <span id="load-spinner" class="htmx-indicator"><span class="spinner w-5 h-5 block"></span></span>
+                {{ 'Charger les données' if refresh_cost is none else 'Mettre à jour' }}
             </button>
+            <p class="text-sm text-zinc-500 pb-2">
+                {% if refresh_cost is none %}
+                Premier chargement : jusqu'à une cinquantaine d'appels API pour 7 ans d'historique.
+                {% elif refresh_cost %}
+                Coûte environ {{ refresh_cost }} appels API. Les données en cache s'affichent sans en dépenser.
+                {% else %}
+                Déjà à jour aujourd'hui.
+                {% endif %}
+            </p>
         </div>
+        
+        <details class="mt-4 text-sm text-zinc-400">
+            <summary class="cursor-pointer hover:text-zinc-200">Sources et quota API</summary>
+            <p class="my-3 text-zinc-500">
+                Soundcharts rend 100 points par appel. Ensuite, chaque source cochée coûte un appel par mise à jour,
+                et rien si elle a déjà été lue aujourd'hui. Décochez ce qui ne sert pas pour économiser votre quota.
+            </p>
+            <div class="flex flex-wrap gap-x-6 gap-y-2">
+                {% for source in sources %}
+                <label class="flex items-center gap-2">
+                    <input type="checkbox" name="sources" value="{{ source.key }}" {{ 'checked' if source.key in chosen }}> {{ source.label }}
+                </label>
+                {% endfor %}
+            </div>
+            <label class="flex items-center gap-2 mt-4">
+                <input type="checkbox" name="force_refresh" value="true">
+                Tout retélécharger, même ce qui est déjà en cache (aussi cher qu'un premier chargement)
+            </label>
+        </details>
     </form>
     
     <!-- Data container (updated via HTMX) -->
-    <div id="artist-data">
-        <div class="text-center py-16 text-zinc-500">
-            <p class="text-lg">👆 Cliquez sur "Charger les données" pour commencer</p>
-        </div>
+    <div id="artist-data" {% if refresh_cost is not none %}hx-get="/artist/{{ artist.uuid }}/data" hx-trigger="load"{% endif %}>
+        <p class="text-center py-16 text-zinc-500 text-lg">
+            {{ '👆 Cliquez sur « Charger les données » pour commencer' if refresh_cost is none else 'Lecture du cache...' }}
+        </p>
     </div>
 </div>
 {% endblock %}

@@ -1,34 +1,43 @@
 """Authentication routes."""
 
-from pathlib import Path
-
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 
-from src.api.client import SoundchartsClient, SoundchartsAPIError
-from src.dependencies import CredentialsManagerDep
+from src.api.client import SoundchartsAPIError, SoundchartsClient
+from src.dependencies import CredentialsManagerDep, close_session, open_session
+from src.templating import templates
 
 router = APIRouter()
-templates = Jinja2Templates(directory=Path(__file__).parent.parent / "templates")
 
 
-@router.get("/login", response_class=HTMLResponse)
-async def login_page(request: Request, credentials_manager: CredentialsManagerDep):
-    """Render login page."""
-    existing_creds = credentials_manager.load_credentials()
+def _login_page(request: Request, has_existing_creds: bool, error: str | None = None):
     return templates.TemplateResponse(
+        request,
         "auth.html",
-        {
-            "request": request,
-            "has_existing_creds": existing_creds is not None,
-            "error": None,
-        },
+        {"has_existing_creds": has_existing_creds, "error": error},
+        status_code=400 if error else 200,
     )
 
 
+def _check(app_id: str, api_key: str) -> str | None:
+    """Ask Soundcharts whether the credentials are valid. Returns an error message if not."""
+    try:
+        with SoundchartsClient(app_id, api_key) as client:
+            return None if client.validate_credentials() else "Identifiants refusés par Soundcharts"
+    except SoundchartsAPIError as e:
+        return f"Erreur API : {e.message}"
+    except UnicodeEncodeError:
+        return "Les identifiants contiennent des caractères invalides"
+
+
+@router.get("/login", response_class=HTMLResponse)
+def login_page(request: Request, credentials_manager: CredentialsManagerDep):
+    """Render login page."""
+    return _login_page(request, credentials_manager.load_credentials() is not None)
+
+
 @router.post("/login")
-async def login(
+def login(
     request: Request,
     credentials_manager: CredentialsManagerDep,
     app_id: str = Form(...),
@@ -36,85 +45,28 @@ async def login(
     save_credentials: bool = Form(False),
 ):
     """Handle login form submission."""
-    try:
-        client = SoundchartsClient(app_id, api_key)
-        is_valid = client.validate_credentials()
-        client.close()
-
-        if not is_valid:
-            return templates.TemplateResponse(
-                "auth.html",
-                {
-                    "request": request,
-                    "has_existing_creds": False,
-                    "error": "Identifiants invalides",
-                },
-                status_code=400,
-            )
-
-        # Save to session
-        request.session["authenticated"] = True
-        request.session["credentials"] = {"app_id": app_id, "api_key": api_key}
-
-        # Optionally save to disk
-        if save_credentials:
-            credentials_manager.save_credentials(app_id, api_key)
-
-        return RedirectResponse(url="/search", status_code=302)
-
-    except SoundchartsAPIError as e:
-        return templates.TemplateResponse(
-            "auth.html",
-            {
-                "request": request,
-                "has_existing_creds": False,
-                "error": f"Erreur API: {e.message}",
-            },
-            status_code=400,
-        )
+    app_id, api_key = app_id.strip(), api_key.strip()
+    if error := _check(app_id, api_key):
+        return _login_page(request, credentials_manager.load_credentials() is not None, error)
+    if save_credentials:
+        credentials_manager.save_credentials(app_id, api_key)
+    open_session(request, app_id, api_key)
+    return RedirectResponse("/search/", status_code=302)
 
 
 @router.post("/login-existing")
-async def login_existing(request: Request, credentials_manager: CredentialsManagerDep):
+def login_existing(request: Request, credentials_manager: CredentialsManagerDep):
     """Login with existing saved credentials."""
-    creds = credentials_manager.load_credentials()
-    if not creds:
-        return RedirectResponse(url="/auth/login", status_code=302)
-
-    app_id, api_key = creds
-
-    try:
-        client = SoundchartsClient(app_id, api_key)
-        is_valid = client.validate_credentials()
-        client.close()
-
-        if is_valid:
-            request.session["authenticated"] = True
-            request.session["credentials"] = {"app_id": app_id, "api_key": api_key}
-            return RedirectResponse(url="/search", status_code=302)
-        else:
-            credentials_manager.clear_credentials()
-            return templates.TemplateResponse(
-                "auth.html",
-                {
-                    "request": request,
-                    "has_existing_creds": False,
-                    "error": "Identifiants sauvegardés invalides",
-                },
-            )
-    except Exception as e:
-        return templates.TemplateResponse(
-            "auth.html",
-            {
-                "request": request,
-                "has_existing_creds": False,
-                "error": str(e),
-            },
-        )
+    credentials = credentials_manager.load_credentials()
+    if not credentials:
+        return RedirectResponse("/auth/login", status_code=302)
+    # Not checked here: it would cost a call at every start. A refusal shows on the first request.
+    open_session(request, *credentials)
+    return RedirectResponse("/search/", status_code=302)
 
 
 @router.get("/logout")
-async def logout(request: Request):
+def logout(request: Request):
     """Logout and clear session."""
-    request.session.clear()
-    return RedirectResponse(url="/auth/login", status_code=302)
+    close_session(request)
+    return RedirectResponse("/auth/login", status_code=302)

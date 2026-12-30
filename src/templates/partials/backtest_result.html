@@ -1,0 +1,37 @@
+<div class="bg-surface rounded-xl p-6 border border-zinc-800">
+    <h3 class="text-lg font-semibold">Test sur le passé : {{ target_label }}</h3>
+    <p class="text-sm text-zinc-500 mb-4">
+        {{ result.spec.label }} a prévu {{ result.origins | length }} période{{ 's' if result.origins | length > 1 }} de {{ result.horizon }} jours
+        déjà écoulée{{ 's' if result.origins | length > 1 }}, sans voir la suite
+        (départs : {% for origin in result.origins %}{{ origin | date_fr }}{{ ', ' if not loop.last }}{% endfor %}).
+        Plus l'erreur est basse, mieux c'est.
+    </p>
+    {% set widest = result.rows | map(attribute='error') | max %}
+    <table class="w-full text-sm">
+        <thead class="text-zinc-400"><tr>
+            <th class="text-left py-2">Ce que lit le modèle</th>
+            <th class="text-left py-2 w-1/3">Erreur moyenne</th>
+            <th class="text-right py-2">Erreur probabiliste</th>
+            <th class="text-right py-2">Dans l'intervalle à 80 %</th>
+        </tr></thead>
+        <tbody>
+            {% for row in result.rows %}
+            <tr class="border-t border-zinc-800">
+                <td class="py-2 pr-4">{{ row.label }}{% if row is sameas result.best %} <span class="text-green-400">✓ meilleur</span>{% endif %}</td>
+                <td class="py-2">
+                    <div class="flex items-center gap-3">
+                        <div class="flex-1"><div class="h-3 rounded-r" style="background: #338ced; width: {{ (row.error / widest * 100) | round(1) if widest else 0 }}%;"></div></div>
+                        <span class="w-14 text-right">{{ "%.1f" | format(row.error * 100) }} %</span>
+                    </div>
+                </td>
+                <td class="text-right py-2">{{ "%.1f" | format(row.pinball * 100) }} %</td>
+                <td class="text-right py-2">{{ '-' if row.coverage is none else "%.0f %%" | format(row.coverage * 100) }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <p class="text-sm text-zinc-500 mt-4">
+        « Meilleur » se juge sur l'erreur probabiliste, qui tient compte des intervalles. {{ result.origins | length }} période{{ 's' if result.origins | length > 1 }},
+        c'est peu : un petit écart ne prouve rien. Calculé en {{ "%.0f" | format(result.seconds) }} s.
+    </p>
+</div>

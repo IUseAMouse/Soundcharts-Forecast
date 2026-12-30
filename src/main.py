@@ -1,51 +1,39 @@
 """FastAPI application entry point."""
 
-from contextlib import asynccontextmanager
+import logging
+import os
+import secrets
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import RedirectResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from src.routes import auth, search, artist, api
+from src.dependencies import is_authenticated
+from src.routes import api, artist, auth, search
+from src.templating import templates
 
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Application lifespan handler."""
-    # Startup
-    print("🚀 Soundcharts Forecast starting...")
-    yield
-    # Shutdown
-    print("👋 Shutting down...")
-
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Soundcharts Forecast",
     description="Forecasting app for artist metrics",
-    version="0.2.0",
-    lifespan=lifespan,
+    version="0.3.0",
 )
 
-# Session middleware for auth state
+# The sessions live in memory, so a key drawn at startup loses nothing.
 app.add_middleware(
     SessionMiddleware,
-    secret_key="your-secret-key-change-in-production",  # TODO: Use env var
+    secret_key=os.environ.get("SESSION_SECRET") or secrets.token_urlsafe(32),
     max_age=86400,  # 24 hours
+    same_site="strict",
 )
 
-# Static files
-static_path = Path(__file__).parent / "static"
-static_path.mkdir(parents=True, exist_ok=True)
-app.mount("/static", StaticFiles(directory=static_path), name="static")
+app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
-# Templates
-templates_path = Path(__file__).parent / "templates"
-templates = Jinja2Templates(directory=templates_path)
-
-# Include routers
 app.include_router(auth.router, prefix="/auth", tags=["auth"])
 app.include_router(search.router, prefix="/search", tags=["search"])
 app.include_router(artist.router, prefix="/artist", tags=["artist"])
@@ -53,27 +41,34 @@ app.include_router(api.router, prefix="/api", tags=["api"])
 
 
 @app.get("/")
-async def root(request: Request):
+def root(request: Request):
     """Redirect to search or auth based on session."""
-    if request.session.get("authenticated"):
-        return RedirectResponse(url="/search", status_code=302)
-    return RedirectResponse(url="/auth/login", status_code=302)
+    return RedirectResponse("/search/" if is_authenticated(request) else "/auth/login", status_code=302)
 
 
-# Error handlers
-@app.exception_handler(404)
-async def not_found_handler(request: Request, exc):
-    return templates.TemplateResponse(
-        "error.html",
-        {"request": request, "error": "Page non trouvée", "code": 404},
-        status_code=404,
-    )
+def _error(request: Request, message: str, code: int) -> Response:
+    """An error as a full page, or as a fragment when HTMX asked."""
+    template = "partials/error_partial.html" if request.headers.get("HX-Request") else "error.html"
+    return templates.TemplateResponse(request, template, {"error": message, "code": code}, status_code=code)
 
 
-@app.exception_handler(500)
-async def server_error_handler(request: Request, exc):
-    return templates.TemplateResponse(
-        "error.html",
-        {"request": request, "error": "Erreur serveur", "code": 500},
-        status_code=500,
-    )
+@app.exception_handler(HTTPException)
+def http_error_handler(request: Request, exc: HTTPException):
+    if exc.status_code == 401:
+        # HTMX ignores redirects to a page: it has to be told to leave the current one.
+        if request.headers.get("HX-Request"):
+            return Response(status_code=401, headers={"HX-Redirect": "/auth/login"})
+        return RedirectResponse("/auth/login", status_code=302)
+    return _error(request, "Page non trouvée" if exc.status_code == 404 else str(exc.detail), exc.status_code)
+
+
+@app.exception_handler(RequestValidationError)
+def validation_error_handler(request: Request, exc: RequestValidationError):
+    fields = ", ".join(str(error["loc"][-1]) for error in exc.errors())
+    return _error(request, f"Valeur invalide : {fields}", 422)
+
+
+@app.exception_handler(Exception)
+def server_error_handler(request: Request, exc: Exception):
+    logger.error("Unhandled error on %s", request.url.path, exc_info=exc)
+    return _error(request, f"Erreur inattendue ({type(exc).__name__}). Le détail est dans le terminal.", 500)

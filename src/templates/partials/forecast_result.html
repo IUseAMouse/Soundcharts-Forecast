@@ -1,226 +1,121 @@
-<div class="bg-surface rounded-xl p-6 border border-zinc-800">
-    <h3 class="text-lg font-semibold mb-4">
-        Prédiction: {{ target_metric | replace("_", " ") | title }}
-    </h3>
-    
-    <!-- Summary metrics -->
-    <div class="grid grid-cols-3 gap-4 mb-6">
+{% set covariates = (inputs.past | length) + (inputs.known | length) %}
+<div class="space-y-6">
+<div class="bg-surface rounded-xl p-6 border border-zinc-800" x-data="{ whole: false, zoom: null }"
+     x-init="zoom = drawForecast({{ chart | tojson | forceescape }}); zoom(false)">
+    <div class="flex justify-between items-start flex-wrap gap-3 mb-4">
+        <div>
+            <h3 class="text-lg font-semibold">{{ target_label }}</h3>
+            <p class="text-sm text-zinc-500">{{ result.spec.label }}, calculé en {{ "%.1f" | format(result.seconds) }} s</p>
+        </div>
+        <div class="flex gap-2 text-sm">
+            <button type="button" x-on:click="whole = false; zoom(false)" x-bind:class="whole ? 'text-zinc-400' : 'bg-surface-light'" class="px-3 py-1 rounded-lg">Zoom prévision</button>
+            <button type="button" x-on:click="whole = true; zoom(true)" x-bind:class="whole ? 'bg-surface-light' : 'text-zinc-400'" class="px-3 py-1 rounded-lg">Tout le contexte</button>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
         <div class="bg-zinc-900 rounded-lg p-4">
-            <p class="text-zinc-500 text-sm">Valeur actuelle</p>
+            <p class="text-zinc-500 text-sm">Dernière valeur ({{ inputs.origin | date_fr }})</p>
             <p class="text-xl font-bold">{{ last_value | format_number }}</p>
         </div>
         <div class="bg-zinc-900 rounded-lg p-4">
-            <p class="text-zinc-500 text-sm">Prédiction à {{ horizon }}j</p>
-            <p class="text-xl font-bold">{{ final_median | format_number }}</p>
-            <p class="text-sm {{ 'text-green-400' if change_pct > 0 else 'text-red-400' }}">
-                {{ "%+.1f" | format(change_pct) }}%
+            <p class="text-zinc-500 text-sm">Médiane au {{ final.date | date_fr }}</p>
+            <p class="text-xl font-bold">
+                {{ final.median | format_number }}
+                {% if change is not none %}
+                <span class="text-sm font-normal {{ 'text-green-400' if change > 0 else 'text-red-400' if change < 0 else 'text-zinc-400' }}">{{ "%+.1f" | format(change) }}%</span>
+                {% endif %}
             </p>
         </div>
         <div class="bg-zinc-900 rounded-lg p-4">
-            <p class="text-zinc-500 text-sm">Intervalle 90%</p>
-            <p class="text-xl font-bold">
-                {{ final_q5 | format_number }} - {{ final_q95 | format_number }}
-            </p>
+            <p class="text-zinc-500 text-sm">Intervalle à 80 % ce jour-là</p>
+            <p class="text-xl font-bold">{{ final.q10 | format_number }} – {{ final.q90 | format_number }}</p>
         </div>
     </div>
-    
-    <!-- Forecast chart -->
-    <div style="height: 400px;">
-        <canvas id="forecast-chart"></canvas>
+
+    <div style="height: 400px;"><canvas id="forecast-chart" role="img" aria-label="Prévision : {{ target_label }}"></canvas></div>
+
+    <div class="flex items-center gap-x-6 gap-y-2 flex-wrap mt-4 text-sm text-zinc-400">
+        <span class="flex items-center gap-2"><span class="w-5" style="border-top: 2px solid #efefef;"></span>Observé</span>
+        <span class="flex items-center gap-2"><span class="w-5" style="border-top: 2px solid #338ced;"></span>Prévision médiane</span>
+        {% if result.baseline is not none %}
+        <span class="flex items-center gap-2"><span class="w-5" style="border-top: 2px dashed #e76624;"></span>Sans covariables</span>
+        {% endif %}
+        <span class="flex items-center gap-2"><span class="w-4 h-3" style="background: rgba(51,140,237,.45);"></span>50 %</span>
+        <span class="flex items-center gap-2"><span class="w-4 h-3" style="background: rgba(51,140,237,.18);"></span>80 %</span>
+        {% if chart.events %}<span class="flex items-center gap-2"><span class="h-4" style="border-left: 1px dashed #9c9c9c;"></span>Sortie ou événement</span>{% endif %}
     </div>
-    
-    <!-- Legend for confidence intervals -->
-    <div class="flex items-center justify-center gap-6 mt-4 text-sm text-zinc-400">
-        <div class="flex items-center gap-2">
-            <span class="w-4 h-4 rounded" style="background: rgba(99, 102, 241, 0.3);"></span>
-            <span>Intervalle 50% (Q25-Q75)</span>
+
+    <details class="mt-4 text-sm">
+        <summary class="text-zinc-400 cursor-pointer hover:text-zinc-200">Voir les valeurs</summary>
+        <div class="overflow-auto max-h-72 mt-2">
+            <table class="w-full">
+                <thead class="text-zinc-400"><tr>
+                    <th class="text-left py-1">Date</th>
+                    {% for name in ['10 %', '25 %', 'Médiane', '75 %', '90 %'] %}<th class="text-right py-1">{{ name }}</th>{% endfor %}
+                </tr></thead>
+                <tbody>
+                    {% for row in result.forecast.rows() %}
+                    <tr class="border-t border-zinc-800"><td class="py-1">{{ row[0] | date_fr }}</td>
+                        {% for value in row[1:] %}<td class="text-right py-1">{{ value | format_number }}</td>{% endfor %}</tr>
+                    {% endfor %}
+                </tbody>
+            </table>
         </div>
-        <div class="flex items-center gap-2">
-            <span class="w-4 h-4 rounded" style="background: rgba(99, 102, 241, 0.15);"></span>
-            <span>Intervalle 90% (Q5-Q95)</span>
-        </div>
-    </div>
+    </details>
 </div>
 
-<script>
-(function() {
-    var ctx = document.getElementById('forecast-chart');
-    if (!ctx) return;
-    
-    var historical = {{ historical_data | tojson | safe }};
-    var forecast = {{ forecast_data | tojson | safe }};
-    
-    if (window.forecastChart) {
-        window.forecastChart.destroy();
-    }
-    
-    // Prepare data points
-    var historicalPoints = [];
-    for (var i = 0; i < historical.dates.length; i++) {
-        historicalPoints.push({ x: historical.dates[i], y: historical.values[i] });
-    }
-    
-    var forecastMedianPoints = [];
-    var forecastQ5Points = [];
-    var forecastQ25Points = [];
-    var forecastQ75Points = [];
-    var forecastQ95Points = [];
-    
-    for (var j = 0; j < forecast.dates.length; j++) {
-        forecastMedianPoints.push({ x: forecast.dates[j], y: forecast.median[j] });
-        forecastQ5Points.push({ x: forecast.dates[j], y: forecast.q5[j] });
-        forecastQ25Points.push({ x: forecast.dates[j], y: forecast.q25[j] });
-        forecastQ75Points.push({ x: forecast.dates[j], y: forecast.q75[j] });
-        forecastQ95Points.push({ x: forecast.dates[j], y: forecast.q95[j] });
-    }
-    
-    window.forecastChart = new Chart(ctx, {
-        type: 'line',
-        data: {
-            datasets: [
-                // Q5 lower bound (invisible line, anchor for Q95 fill)
-                {
-                    label: 'Q5',
-                    data: forecastQ5Points,
-                    borderColor: 'transparent',
-                    backgroundColor: 'transparent',
-                    pointRadius: 0,
-                    fill: false,
-                    order: 6
-                },
-                // Q95 upper bound (fills down to Q5)
-                {
-                    label: 'Intervalle 90%',
-                    data: forecastQ95Points,
-                    borderColor: 'rgba(99, 102, 241, 0.3)',
-                    backgroundColor: 'rgba(99, 102, 241, 0.15)',
-                    borderWidth: 1,
-                    pointRadius: 0,
-                    fill: '-1',
-                    order: 5
-                },
-                // Q25 lower bound (invisible line, anchor for Q75 fill)
-                {
-                    label: 'Q25',
-                    data: forecastQ25Points,
-                    borderColor: 'transparent',
-                    backgroundColor: 'transparent',
-                    pointRadius: 0,
-                    fill: false,
-                    order: 4
-                },
-                // Q75 upper bound (fills down to Q25)
-                {
-                    label: 'Intervalle 50%',
-                    data: forecastQ75Points,
-                    borderColor: 'rgba(99, 102, 241, 0.5)',
-                    backgroundColor: 'rgba(99, 102, 241, 0.25)',
-                    borderWidth: 1,
-                    pointRadius: 0,
-                    fill: '-1',
-                    order: 3
-                },
-                // Historical line
-                {
-                    label: 'Historique',
-                    data: historicalPoints,
-                    borderColor: '#ffffff',
-                    backgroundColor: 'transparent',
-                    borderWidth: 2,
-                    pointRadius: 0,
-                    fill: false,
-                    order: 2
-                },
-                // Forecast median line
-                {
-                    label: 'Prédiction (médiane)',
-                    data: forecastMedianPoints,
-                    borderColor: '#6366f1',
-                    backgroundColor: 'transparent',
-                    borderWidth: 3,
-                    pointRadius: 0,
-                    fill: false,
-                    order: 1
-                }
-            ]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            interaction: {
-                intersect: false,
-                mode: 'index'
-            },
-            plugins: {
-                legend: {
-                    position: 'top',
-                    labels: {
-                        color: '#a1a1aa',
-                        filter: function(item) {
-                            // Hide Q5 and Q25 from legend (they're just anchors)
-                            return item.text !== 'Q5' && item.text !== 'Q25';
-                        }
-                    }
-                },
-                tooltip: {
-                    callbacks: {
-                        label: function(context) {
-                            var label = context.dataset.label || '';
-                            if (label === 'Q5' || label === 'Q25') {
-                                return null;
-                            }
-                            var value = context.parsed.y;
-                            if (value !== null) {
-                                value = value.toLocaleString('fr-FR', { maximumFractionDigits: 0 });
-                            }
-                            return label + ': ' + value;
-                        }
-                    }
-                },
-                annotation: {
-                    annotations: {
-                        forecastLine: {
-                            type: 'line',
-                            xMin: historical.dates[historical.dates.length - 1],
-                            xMax: historical.dates[historical.dates.length - 1],
-                            borderColor: '#a1a1aa',
-                            borderWidth: 2,
-                            borderDash: [5, 5],
-                            label: {
-                                display: true,
-                                content: 'Début prédiction',
-                                position: 'start',
-                                backgroundColor: 'rgba(0,0,0,0.7)',
-                                color: '#a1a1aa',
-                                font: { size: 10 }
-                            }
-                        }
-                    }
-                }
-            },
-            scales: {
-                x: {
-                    type: 'time',
-                    time: { 
-                        unit: 'month',
-                        displayFormats: {
-                            month: 'MMM yyyy'
-                        }
-                    },
-                    grid: { color: '#2a2a2a' },
-                    ticks: { color: '#a1a1aa' }
-                },
-                y: {
-                    grid: { color: '#2a2a2a' },
-                    ticks: { 
-                        color: '#a1a1aa',
-                        callback: function(value) {
-                            return value.toLocaleString('fr-FR', { maximumFractionDigits: 0 });
-                        }
-                    }
-                }
-            }
-        }
-    });
-})();
-</script>
+<!-- What the model read -->
+<div class="bg-surface rounded-xl p-6 border border-zinc-800">
+    <h3 class="text-lg font-semibold">Ce que le modèle a lu</h3>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 my-4">
+        <div>
+            <p class="text-3xl font-bold">{{ inputs.length }}</p>
+            <p class="text-sm text-zinc-500">
+                jours de contexte, depuis le {{ inputs.start | date_fr }}.
+                {% if result.spec.max_context %}C'est {{ "%.1f" | format(inputs.length / result.spec.max_context * 100) }} % de ce que {{ result.spec.label }} peut lire : la limite vient des données.{% endif %}
+            </p>
+        </div>
+        <div>
+            <p class="text-3xl font-bold">{{ observed }}</p>
+            <p class="text-sm text-zinc-500">jours réellement observés pour la cible. Les trous entre deux relevés sont interpolés.</p>
+        </div>
+        <div>
+            <p class="text-3xl font-bold">{{ covariates }}</p>
+            <p class="text-sm text-zinc-500">covariables, dont {{ inputs.known | length }} connue{{ 's' if inputs.known | length > 1 }} sur l'horizon à prévoir.</p>
+        </div>
+    </div>
+
+    {% set split = inputs.length / (inputs.length + inputs.horizon) * 100 %}
+    <div class="text-xs">
+        {% for row in context_map %}
+        <div class="flex items-center gap-3 py-0.5" title="{{ row.name }} : {{ row.days }} {{ 'jours concernés' if row.calendar else 'jours observés' }}">
+            <span class="w-56 shrink-0 truncate text-right {{ 'text-white font-medium' if row.role == 'target' else 'text-zinc-400' }}">{{ row.name }}</span>
+            <svg class="flex-1" height="16" preserveAspectRatio="none" viewBox="0 0 100 16" aria-hidden="true">
+                <rect x="0" y="0" width="{{ split if row.role != 'known' else 100 }}" height="16" fill="#252525"></rect>
+                {% for cell in row.cells %}
+                <rect x="{{ '%.3f' | format(cell.x) }}" y="1" width="{{ '%.3f' | format(cell.width) }}" height="14"
+                      fill="{{ '#efefef' if row.role == 'target' else '#338ced' }}" opacity="{{ '%.2f' | format(cell.opacity) }}"></rect>
+                {% endfor %}
+                <line x1="{{ split }}" x2="{{ split }}" y1="0" y2="16" stroke="#9c9c9c" vector-effect="non-scaling-stroke"></line>
+            </svg>
+            <span class="w-16 shrink-0 text-zinc-500">{{ row.days }} j</span>
+        </div>
+        {% endfor %}
+        <div class="flex gap-3 mt-1 text-zinc-500">
+            <span class="w-56 shrink-0"></span>
+            <div class="flex-1 flex justify-between"><span>{{ inputs.start | date_fr }}</span><span>{{ final.date | date_fr }}</span></div>
+            <span class="w-16 shrink-0"></span>
+        </div>
+    </div>
+    <p class="text-sm text-zinc-500 mt-3">
+        Plus une case est claire, plus la période est observée. À droite du trait commence la prévision : seules les lignes
+        connues à l'avance s'y prolongent.
+    </p>
+    {% if inputs.notes %}
+    <ul class="list-disc list-inside text-sm text-amber-400 mt-4">
+        {% for note in inputs.notes %}<li>{{ note }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+</div>
+</div>

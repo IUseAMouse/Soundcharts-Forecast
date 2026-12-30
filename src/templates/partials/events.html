@@ -1,0 +1,57 @@
+<div class="bg-surface rounded-xl p-6 border border-zinc-800">
+    <h3 class="text-lg font-semibold">Calendrier</h3>
+    <p class="text-zinc-500 text-sm mb-4">
+        Les sorties et concerts passés viennent de Soundcharts. Ajoutez ici ce qui est prévu : le modèle regarde l'effet
+        des événements passés du même type pour estimer celui des prochains.
+    </p>
+
+    {% if event_error %}<p class="text-amber-400 text-sm mb-4">{{ event_error }}</p>{% endif %}
+
+    <form hx-post="/artist/{{ uuid }}/events" hx-target="#events" class="flex items-end gap-4 flex-wrap mb-6 text-sm">
+        <div>
+            <label for="event-day" class="block text-zinc-400 mb-1">Date</label>
+            <input id="event-day" type="date" name="day" value="{{ tomorrow.isoformat() }}" required
+                   class="bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2" style="color-scheme: dark;">
+        </div>
+        <div>
+            <label for="event-kind" class="block text-zinc-400 mb-1">Type</label>
+            <select id="event-kind" name="kind" class="bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2">
+                {% for key, name in event_labels.items() %}<option value="{{ key }}">{{ name }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="event-label" class="block text-zinc-400 mb-1">Titre</label>
+            <input id="event-label" name="label" maxlength="200" placeholder="Facultatif"
+                   class="bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2">
+        </div>
+        <button type="submit" class="bg-surface-light hover:bg-zinc-700 border border-zinc-700 px-4 py-2 rounded-lg">Ajouter</button>
+    </form>
+
+    {% macro event_row(event) %}
+    <li class="flex items-center gap-3 py-1">
+        <span class="text-zinc-300 w-24">{{ event.date | date_fr }}</span>
+        <span class="text-zinc-400 w-28">{{ event_labels[event.kind] }}</span>
+        <span class="flex-1">{{ event.label }}</span>
+        {% if event.source == 'user' %}
+        <form hx-post="/artist/{{ uuid }}/events/delete" hx-target="#events">
+            <input type="hidden" name="day" value="{{ event.date.isoformat() }}">
+            <input type="hidden" name="kind" value="{{ event.kind }}">
+            <input type="hidden" name="label" value="{{ event.label }}">
+            <button type="submit" class="text-zinc-500 hover:text-red-400" aria-label="Supprimer {{ event.label or event_labels[event.kind] }}">Supprimer</button>
+        </form>
+        {% endif %}
+    </li>
+    {% endmacro %}
+
+    <h4 class="text-sm font-medium text-zinc-300 mb-1">À venir</h4>
+    {% if upcoming %}
+    <ul class="text-sm">{% for event in upcoming %}{{ event_row(event) }}{% endfor %}</ul>
+    {% else %}
+    <p class="text-sm text-zinc-500">Rien de prévu. Sans prochaine sortie renseignée, le modèle suppose qu'il n'y en aura pas.</p>
+    {% endif %}
+
+    <details class="mt-4 text-sm">
+        <summary class="text-zinc-400 cursor-pointer hover:text-zinc-200">Historique ({{ previous | length }})</summary>
+        <ul class="mt-2">{% for event in previous %}{{ event_row(event) }}{% endfor %}</ul>
+    </details>
+</div>

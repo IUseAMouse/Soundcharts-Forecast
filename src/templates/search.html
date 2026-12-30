@@ -15,7 +15,7 @@
                class="flex-1 bg-surface border border-zinc-700 rounded-xl px-4 py-3
                       focus:border-primary focus:ring-1 focus:ring-primary outline-none"
                hx-get="/search/results"
-               hx-trigger="keyup changed delay:300ms, search"
+               hx-trigger="keyup[key=='Enter'], search"
                hx-target="#search-results"
                hx-indicator="#search-spinner">
         <button type="button"
@@ -31,13 +31,10 @@
     
     <!-- Search results -->
     <div id="search-results">
-        {% if results %}
-            {% include "partials/search_results.html" %}
-        {% endif %}
     </div>
     
     <!-- Cached artists -->
-    {% if cached_artists and not search_term %}
+    {% if cached_artists %}
     <div class="mt-8">
         <h2 class="text-lg font-semibold mb-4 text-zinc-400">📁 Artistes en cache</h2>
         <p class="text-sm text-zinc-500 mb-4">Ces artistes ont déjà des données enregistrées localement.</p>
@@ -70,12 +67,12 @@
     {% endif %}
     
     <!-- Empty state -->
-    {% if not cached_artists and not search_term %}
+    {% if not cached_artists %}
     <div class="text-center py-16 text-zinc-500">
         <div class="text-5xl mb-4">🎵</div>
         <p class="text-lg">Entrez le nom d'un artiste pour commencer</p>
         <p class="text-sm mt-2">
-            Vous pourrez ensuite visualiser ses métriques Instagram et Spotify,<br>
+            Vous pourrez ensuite visualiser ses métriques Spotify, Instagram, TikTok et YouTube,<br>
             et générer des prédictions sur les prochains mois.
         </p>
     </div>
