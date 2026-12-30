@@ -32,7 +32,6 @@ ENV/
 
 # uv
 .uv/
-uv.lock
 
 # IDE
 .idea/
@@ -42,7 +41,7 @@ uv.lock
 .DS_Store
 
 # Project data (local cache - DO NOT PUSH)
-data/
+/data/
 *.parquet
 *.pickle
 

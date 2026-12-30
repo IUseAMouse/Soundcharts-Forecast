@@ -13,6 +13,29 @@ from src.forecast.preprocessing import (
 )
 
 
+@pytest.fixture
+def sample_dataframe() -> pl.DataFrame:
+    """90 consecutive days of three growing metrics."""
+    start = date.today() - timedelta(days=90)
+    return pl.DataFrame({
+        "date": [start + timedelta(days=i) for i in range(90)],
+        "instagram_followers": [100000 + i * 100 for i in range(90)],
+        "spotify_listeners": [500000 + i * 1000 for i in range(90)],
+        "spotify_followers": [50000 + i * 50 for i in range(90)],
+    })
+
+
+@pytest.fixture
+def sample_dataframe_with_gaps() -> pl.DataFrame:
+    """30 days of which every third is missing."""
+    start = date.today() - timedelta(days=30)
+    days = [i for i in range(30) if i % 3 != 0]
+    return pl.DataFrame({
+        "date": [start + timedelta(days=i) for i in days],
+        "value": [100000 + i * 100 for i in days],
+    })
+
+
 class TestDataPreprocessor:
     """Tests for DataPreprocessor."""
 

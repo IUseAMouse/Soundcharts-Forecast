@@ -1,16 +1,16 @@
 """Soundcharts API client."""
 
-from datetime import datetime, timedelta
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
-from src.api.models import (
-    Artist,
-    ArtistSearchResult,
-    InstagramData,
-    SpotifyRetentionData,
-)
+from src.api.models import Artist, ArtistSearchResult
+
+PAGE_SIZE = 100  # maximum allowed by the API
 
 
 class SoundchartsAPIError(Exception):
@@ -26,24 +26,22 @@ class SoundchartsClient:
     """Client for interacting with Soundcharts API."""
 
     BASE_URL = "https://customer.api.soundcharts.com"
+    MAX_ATTEMPTS = 3
+    PARALLEL_PAGES = 4
 
-    def __init__(self, app_id: str, api_key: str):
+    def __init__(self, app_id: str, api_key: str, transport: httpx.BaseTransport | None = None):
         """
-        Initialize the Soundcharts client.
-
         Args:
             app_id: Soundcharts App ID (x-app-id header)
             api_key: Soundcharts API Key (x-api-key header)
+            transport: Custom HTTP transport, used by the tests
         """
-        self.app_id = app_id
-        self.api_key = api_key
+        self.quota_remaining: int | None = None
         self._client = httpx.Client(
             base_url=self.BASE_URL,
-            headers={
-                "x-app-id": app_id,
-                "x-api-key": api_key,
-            },
+            headers={"x-app-id": app_id, "x-api-key": api_key},
             timeout=30.0,
+            transport=transport,
         )
 
     def __enter__(self):
@@ -56,188 +54,105 @@ class SoundchartsClient:
         """Close the HTTP client."""
         self._client.close()
 
-    def _request(self, method: str, endpoint: str, **kwargs) -> dict[str, Any]:
-        """
-        Make an API request.
-
-        Args:
-            method: HTTP method
-            endpoint: API endpoint
-            **kwargs: Additional arguments for httpx
-
-        Returns:
-            JSON response as dict
+    def _request(self, endpoint: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        """GET an endpoint, retrying rate limits and server errors.
 
         Raises:
-            SoundchartsAPIError: If the API returns an error
+            SoundchartsAPIError: If the API returns an error (status 0: unreachable)
         """
-        response = self._client.request(method, endpoint, **kwargs)
-
-        if response.status_code != 200:
+        for attempt in range(1, self.MAX_ATTEMPTS + 1):
+            last_attempt = attempt == self.MAX_ATTEMPTS
             try:
-                error_detail = response.json().get("message", response.text)
-            except Exception:
-                error_detail = response.text
-            raise SoundchartsAPIError(response.status_code, error_detail)
+                response = self._client.get(endpoint, params=params)
+            except httpx.HTTPError as e:
+                if last_attempt:
+                    raise SoundchartsAPIError(0, f"Soundcharts est injoignable ({type(e).__name__})") from e
+            else:
+                quota = response.headers.get("x-quota-remaining", "")
+                if quota.isdigit():
+                    self.quota_remaining = int(quota)
+                if response.status_code == 200:
+                    return response.json()
+                retryable = response.status_code == 429 or response.status_code >= 500
+                if last_attempt or not retryable:
+                    raise SoundchartsAPIError(response.status_code, self._error_message(response))
+            time.sleep(0.5 * 2**attempt)
+        raise AssertionError("unreachable")
 
-        return response.json()
+    @staticmethod
+    def _error_message(response: httpx.Response) -> str:
+        """Extract the message from either error format used by the API."""
+        try:
+            body = response.json()
+        except ValueError:
+            return response.text[:200]
+        if isinstance(body, dict):
+            errors = body.get("errors")
+            if errors and isinstance(errors, list) and isinstance(errors[0], dict):
+                return str(errors[0].get("message", errors[0]))
+            if body.get("message"):
+                return str(body["message"])
+        return str(body)[:200]
+
+    def get_all_items(self, endpoint: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        """Read every page of a collection.
+
+        The API returns at most 100 rows per call. Pages are counted from `page.total` and
+        not from their length: some endpoints return fewer rows than the page they cover.
+        """
+        params = {**(params or {}), "limit": PAGE_SIZE}
+        first = self._request(endpoint, {**params, "offset": 0})
+        items = list(first.get("items") or [])
+        total = (first.get("page") or {}).get("total") or 0
+        offsets = range(PAGE_SIZE, total, PAGE_SIZE)
+        if offsets:
+            with ThreadPoolExecutor(max_workers=self.PARALLEL_PAGES) as pool:
+                pages = pool.map(lambda offset: self._request(endpoint, {**params, "offset": offset}), offsets)
+                for page in pages:
+                    items.extend(page.get("items") or [])
+        return items
 
     def validate_credentials(self) -> bool:
-        """
-        Validate API credentials by making a simple search request.
+        """Validate API credentials by making a simple search request.
 
         Returns:
-            True if credentials are valid
+            False if the API rejects them
 
         Raises:
-            SoundchartsAPIError: If credentials are invalid
+            SoundchartsAPIError: If the API could not be asked
         """
         try:
-            # Simple search to validate credentials
-            self._request("GET", "/api/v2/artist/search/test")
+            self._request("/api/v2/artist/search/test", {"limit": 1})
             return True
         except SoundchartsAPIError as e:
             if e.status_code in (401, 403):
                 return False
-            # Other errors might be OK (e.g., rate limiting)
-            return True
+            if e.status_code == 429:  # known to the API, only throttled
+                return True
+            raise
 
     def search_artist(self, term: str) -> list[Artist]:
-        """
-        Search for artists by name.
-
-        Args:
-            term: Search term
-
-        Returns:
-            List of matching artists
-        """
-        response = self._request("GET", f"/api/v2/artist/search/{term}")
-        result = ArtistSearchResult.model_validate(response)
-        return result.items
+        """Search for artists by name."""
+        response = self._request(f"/api/v2/artist/search/{quote(term, safe='')}", {"limit": 20})
+        return ArtistSearchResult.model_validate(response).items
 
     def get_artist_by_uuid(self, uuid: str) -> Artist:
-        """
-        Get artist details by UUID.
+        """Get artist details by UUID."""
+        return Artist.model_validate(self._request(f"/api/v2/artist/{uuid}")["object"])
 
-        Args:
-            uuid: Artist UUID
-
-        Returns:
-            Artist object
-        """
-        response = self._request("GET", f"/api/v2/artist/{uuid}")
-        return Artist.model_validate(response["object"])
-
-    def get_instagram_audience(
-        self,
-        uuid: str,
-        start_date: datetime | None = None,
-        end_date: datetime | None = None,
-    ) -> InstagramData:
-        """
-        Get Instagram audience data for an artist.
-
-        Args:
-            uuid: Artist UUID
-            start_date: Start date for data (default: 1 year ago)
-            end_date: End date for data (default: today)
-
-        Returns:
-            Instagram audience data
-        """
-        if end_date is None:
-            end_date = datetime.now()
-        if start_date is None:
-            start_date = end_date - timedelta(days=365)
-
-        params = {
-            "startDate": start_date.strftime("%Y-%m-%d"),
-            "endDate": end_date.strftime("%Y-%m-%d"),
-        }
-
-        response = self._request(
-            "GET",
-            f"/api/v2/artist/{uuid}/audience/instagram",
-            params=params,
-        )
-        return InstagramData.model_validate(response)
-
-    def get_spotify_retention(
-        self,
-        uuid: str,
-        start_date: datetime | None = None,
-        end_date: datetime | None = None,
-    ) -> SpotifyRetentionData:
-        """
-        Get Spotify retention data (followers, listeners, conversion rate).
-
-        Args:
-            uuid: Artist UUID
-            start_date: Start date for data (default: 6 months ago)
-            end_date: End date for data (default: today)
-
-        Returns:
-            Spotify retention data
-        """
-        if end_date is None:
-            end_date = datetime.now()
-        if start_date is None:
-            start_date = end_date - timedelta(days=180)
-
-        params = {
-            "startDate": start_date.strftime("%Y-%m-%d"),
-            "endDate": end_date.strftime("%Y-%m-%d"),
-        }
-
-        response = self._request(
-            "GET",
-            f"/api/v2/artist/{uuid}/spotify/retention",
-            params=params,
-        )
-        return SpotifyRetentionData.model_validate(response)
-
-
-# Async version for future use
-class AsyncSoundchartsClient:
-    """Async client for Soundcharts API."""
-
-    BASE_URL = "https://customer.api.soundcharts.com"
-
-    def __init__(self, app_id: str, api_key: str):
-        self.app_id = app_id
-        self.api_key = api_key
-        self._client = httpx.AsyncClient(
-            base_url=self.BASE_URL,
-            headers={
-                "x-app-id": app_id,
-                "x-api-key": api_key,
-            },
-            timeout=30.0,
+    def get_series(self, endpoint: str, uuid: str, start: date, end: date) -> list[dict[str, Any]]:
+        """Get every point of a time series between two dates, included."""
+        return self.get_all_items(
+            endpoint.format(uuid=uuid),
+            {"startDate": start.isoformat(), "endDate": end.isoformat(), "sort": "asc"},
         )
 
-    async def __aenter__(self):
-        return self
+    def get_albums(self, uuid: str) -> list[dict[str, Any]]:
+        """Get the singles, EPs, albums and compilations of an artist."""
+        return self.get_all_items(
+            f"/api/v2.34/artist/{uuid}/albums", {"type": "all", "sortBy": "releaseDate", "sortOrder": "asc"}
+        )
 
-    async def __aexit__(self, exc_type, exc_val, exc_tb):
-        await self.close()
-
-    async def close(self):
-        await self._client.aclose()
-
-    async def _request(self, method: str, endpoint: str, **kwargs) -> dict[str, Any]:
-        response = await self._client.request(method, endpoint, **kwargs)
-
-        if response.status_code != 200:
-            try:
-                error_detail = response.json().get("message", response.text)
-            except Exception:
-                error_detail = response.text
-            raise SoundchartsAPIError(response.status_code, error_detail)
-
-        return response.json()
-
-    async def search_artist(self, term: str) -> list[Artist]:
-        response = await self._request("GET", f"/api/v2/artist/search/{term}")
-        result = ArtistSearchResult.model_validate(response)
-        return result.items
+    def get_events(self, uuid: str) -> list[dict[str, Any]]:
+        """Get the past and announced concerts and festivals of an artist."""
+        return self.get_all_items(f"/api/v2/artist/{uuid}/events", {"type": "all", "sortOrder": "asc"})

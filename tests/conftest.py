@@ -1,170 +1,170 @@
-"""Pytest fixtures and configuration."""
+"""Shared fixtures. No test here reads the real `.env`, the real cache or the network."""
 
+import os
+import re
 from datetime import date, timedelta
-from pathlib import Path
-from typing import Generator
-from unittest.mock import MagicMock, patch
-import tempfile
 
+import httpx
+import numpy as np
 import polars as pl
 import pytest
+from fastapi.testclient import TestClient
 
-from src.api.models import Artist, InstagramAudienceHistory, SpotifyMonthlyListenersHistory
+from src import dependencies
+from src.api.client import SoundchartsClient
 from src.data.storage import CredentialsManager, DataStorage
+from src.forecast import models
+from src.forecast.models import QUANTILES, ForecastModel
+from src.main import app
+
+UUID = "11111111-2222-3333-4444-555555555555"
 
 
-# =============================================================================
-# Sample Data Fixtures
-# =============================================================================
+class FakeSoundcharts:
+    """An in-memory Soundcharts API with the behaviour of the real one: 100 rows per page at most."""
+
+    def __init__(self):
+        self.today = date.today()
+        self.requests: list[httpx.Request] = []
+        self.failures: dict[str, int] = {}  # part of a path -> status code
+        self.valid_key = "good-key"
+        self.series: dict[str, list[dict]] = {}
+        self.albums: list[dict] = []
+        self.events: list[dict] = []
+        self.fill(days=400)
+
+    def fill(self, days: int) -> None:
+        dates = [self.today - timedelta(days=days - 1 - i) for i in range(days)]
+        stamp = "{}T00:00:00+00:00".format
+        self.series = {
+            "streaming/spotify/listening": [
+                {"date": stamp(d), "value": 1000 + 10 * i} for i, d in enumerate(dates)
+            ],
+            "audience/spotify": [{"date": stamp(d), "followerCount": 50 + i} for i, d in enumerate(dates)],
+            "audience/instagram": [
+                {"date": stamp(d), "followerCount": 300 + i, "postCount": 5, "likeCount": None}
+                for i, d in enumerate(dates)
+                if i % 3 == 0
+            ],
+        }
+        self.albums = [
+            {"name": "Premier", "type": "single", "releaseDate": stamp(self.today - timedelta(days=days // 2))},
+            {"name": "Best of", "type": "compil", "releaseDate": stamp(self.today - timedelta(days=days // 3))},
+        ]
+
+    def paths(self) -> list[str]:
+        return [request.url.path for request in self.requests]
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        path, params = request.url.path, request.url.params
+        for part, status in self.failures.items():
+            if part in path:
+                return httpx.Response(status, json={"errors": [{"message": "panne simulée", "code": status}]})
+        if request.headers.get("x-api-key") != self.valid_key:
+            return httpx.Response(403, json={"errors": [{"message": "Forbidden"}]})
+        artist = {"uuid": UUID, "slug": "tizzy", "name": "Tizzy <Test>", "appUrl": "https://example.com"}
+        if "/artist/search/" in path:
+            return httpx.Response(200, json={"items": [artist]})
+        if re.fullmatch(rf"/api/v2/artist/{UUID}", path):
+            return httpx.Response(200, json={"object": artist})
+        if path.endswith("/albums"):
+            rows = self.albums
+        elif path.endswith("/events"):
+            rows = self.events
+        else:
+            rows = next((r for name, r in self.series.items() if path.endswith(name)), None)
+            if rows is None:
+                return httpx.Response(404, json={"errors": [{"message": "Not found"}]})
+            rows = [r for r in rows if params["startDate"] <= r["date"][:10] <= params["endDate"]]
+        offset, limit = int(params.get("offset", 0)), int(params.get("limit", 100))
+        assert limit <= 100, "the real API refuses more than 100 rows"
+        page = {"offset": offset, "limit": limit, "total": len(rows)}
+        return httpx.Response(
+            200, json={"items": rows[offset : offset + limit], "page": page}, headers={"x-quota-remaining": "123"}
+        )
+
+
+class FakeModel(ForecastModel):
+    """Repeats the last value, and adds 100 on the days when a known covariate is on."""
+
+    calls: list[dict] = []
+
+    def _predict(self, target, past, known, horizon, start):
+        type(self).calls.append(
+            {"target": target, "past": past, "known": known, "horizon": horizon, "start": start}
+        )
+        level = target[np.isfinite(target)][-1]
+        bump = 100 * known[:, -horizon:].max(axis=0) if len(known) else np.zeros(horizon)
+        return level + bump[:, None] + (np.array(QUANTILES) - 0.5) * 20
 
 
 @pytest.fixture
-def sample_artist() -> Artist:
-    """Create a sample artist for testing."""
-    return Artist(
-        uuid="test-artist-uuid-12345",
-        slug="test-artist",
-        name="Test Artist",
-        appUrl="https://app.soundcharts.com/app/artist/test-artist",
-        imageUrl="https://example.com/image.jpg",
-        countryCode="US",
-        careerStage="established",
-        growthLevel="stable",
+def api() -> FakeSoundcharts:
+    return FakeSoundcharts()
+
+
+@pytest.fixture(autouse=True)
+def isolation(monkeypatch, api):
+    """Send every HTTP call to the fake API, and forget sessions and loaded models."""
+    original = SoundchartsClient.__init__
+
+    def init(self, app_id, api_key, transport=None):
+        original(self, app_id, api_key, transport or httpx.MockTransport(api))
+
+    if not os.environ.get("COSHCO_LIVE"):
+        monkeypatch.setattr(SoundchartsClient, "__init__", init)
+    monkeypatch.setattr("src.api.client.time.sleep", lambda seconds: None)
+    monkeypatch.setattr(dependencies, "_sessions", {})
+
+
+@pytest.fixture
+def storage(tmp_path) -> DataStorage:
+    return DataStorage(tmp_path / "data")
+
+
+@pytest.fixture
+def credentials(tmp_path) -> CredentialsManager:
+    return CredentialsManager(tmp_path / ".env")
+
+
+@pytest.fixture
+def fake_model(monkeypatch) -> type[FakeModel]:
+    """Replace every model with FakeModel."""
+    registry = {key: (spec, FakeModel) for key, (spec, _) in models._REGISTRY.items()}
+    monkeypatch.setattr(models, "_REGISTRY", registry)
+    monkeypatch.setattr(models, "_loaded", None)
+    monkeypatch.setattr(FakeModel, "calls", [])
+    return FakeModel
+
+
+@pytest.fixture
+def web(storage, credentials):
+    """A browser that is not logged in."""
+    app.dependency_overrides[dependencies.get_storage] = lambda: storage
+    app.dependency_overrides[dependencies.get_credentials_manager] = lambda: credentials
+    with TestClient(app, raise_server_exceptions=False, follow_redirects=False) as client:
+        yield client
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def logged(web):
+    """A browser that is logged in."""
+    assert web.post("/auth/login", data={"app_id": "app", "api_key": "good-key"}).status_code == 302
+    return web
+
+
+@pytest.fixture
+def frame() -> pl.DataFrame:
+    """300 consecutive days of a target, a sparse covariate, a constant one and a short one."""
+    n, start = 300, date(2026, 1, 1)
+    return pl.DataFrame(
+        {
+            "date": [start + timedelta(days=i) for i in range(n)],
+            "spotify_listeners": [1000.0 + i for i in range(n)],
+            "instagram_followers": [float(i) if i % 7 == 0 else None for i in range(n)],
+            "instagram_posts": [5.0] * n,
+            "tiktok_followers": [None] * (n - 3) + [1.0, 2.0, 3.0],
+        }
     )
-
-
-@pytest.fixture
-def sample_instagram_data() -> list[InstagramAudienceHistory]:
-    """Create sample Instagram data for testing."""
-    base_date = date.today() - timedelta(days=30)
-    data = []
-    
-    for i in range(30):
-        data.append(
-            InstagramAudienceHistory(
-                date=base_date + timedelta(days=i),
-                followers=100000 + i * 100,
-                followersGrowth=100 + i,
-                mediaCount=500 + i,
-                engagementRate=3.5 + (i * 0.01),
-            )
-        )
-    
-    return data
-
-
-@pytest.fixture
-def sample_spotify_data() -> list[SpotifyMonthlyListenersHistory]:
-    """Create sample Spotify data for testing."""
-    base_date = date.today() - timedelta(days=30)
-    data = []
-    
-    for i in range(30):
-        data.append(
-            SpotifyMonthlyListenersHistory(
-                date=base_date + timedelta(days=i),
-                value=500000 + i * 1000,
-            )
-        )
-    
-    return data
-
-
-@pytest.fixture
-def sample_dataframe() -> pl.DataFrame:
-    """Create a sample DataFrame for testing."""
-    base_date = date.today() - timedelta(days=90)
-    
-    return pl.DataFrame({
-        "date": [base_date + timedelta(days=i) for i in range(90)],
-        "instagram_followers": [100000 + i * 100 for i in range(90)],
-        "spotify_listeners": [500000 + i * 1000 for i in range(90)],
-        "spotify_followers": [50000 + i * 50 for i in range(90)],
-    })
-
-
-@pytest.fixture
-def sample_dataframe_with_gaps() -> pl.DataFrame:
-    """Create a sample DataFrame with missing dates."""
-    base_date = date.today() - timedelta(days=30)
-    
-    # Create data with gaps (skip every 3rd day)
-    dates = []
-    values = []
-    
-    for i in range(30):
-        if i % 3 != 0:  # Skip every 3rd day
-            dates.append(base_date + timedelta(days=i))
-            values.append(100000 + i * 100)
-    
-    return pl.DataFrame({
-        "date": dates,
-        "value": values,
-    })
-
-
-# =============================================================================
-# Storage Fixtures
-# =============================================================================
-
-
-@pytest.fixture
-def temp_dir() -> Generator[Path, None, None]:
-    """Create a temporary directory for testing."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        yield Path(tmpdir)
-
-
-@pytest.fixture
-def temp_storage(temp_dir: Path) -> DataStorage:
-    """Create a DataStorage instance with temporary directory."""
-    return DataStorage(base_path=temp_dir)
-
-
-@pytest.fixture
-def temp_credentials_manager(temp_dir: Path) -> CredentialsManager:
-    """Create a CredentialsManager with temporary directory."""
-    return CredentialsManager(env_path=temp_dir / ".env")
-
-
-# =============================================================================
-# Mock Fixtures
-# =============================================================================
-
-
-@pytest.fixture
-def mock_api_client() -> MagicMock:
-    """Create a mock API client."""
-    client = MagicMock()
-    
-    # Configure default return values
-    client.validate_credentials.return_value = True
-    client.search_artist.return_value = []
-    client.get_artist_by_uuid.return_value = None
-    client.get_instagram_audience_history.return_value = []
-    client.get_spotify_monthly_listeners.return_value = []
-    client.get_spotify_followers.return_value = []
-    
-    return client
-
-
-@pytest.fixture
-def mock_httpx_client() -> Generator[MagicMock, None, None]:
-    """Mock httpx client for API testing."""
-    with patch("httpx.Client") as mock:
-        mock_instance = MagicMock()
-        mock.return_value.__enter__ = MagicMock(return_value=mock_instance)
-        mock.return_value.__exit__ = MagicMock(return_value=False)
-        yield mock_instance
-
-
-# =============================================================================
-# Configuration
-# =============================================================================
-
-
-def pytest_configure(config):
-    """Configure pytest with custom markers."""
-    config.addinivalue_line("markers", "slow: marks tests as slow (deselect with '-m \"not slow\"')")
-    config.addinivalue_line("markers", "integration: marks tests as integration tests")
-    config.addinivalue_line("markers", "api: marks tests that require API access")

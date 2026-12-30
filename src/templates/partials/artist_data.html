@@ -1,0 +1,203 @@
+{% if warnings %}
+<div class="bg-amber-500/10 border border-amber-500/30 rounded-lg p-4 mb-6 text-sm">
+    <p class="text-amber-400 font-medium">⚠️ Certaines sources n'ont pas pu être mises à jour. Les données déjà en cache sont utilisées.</p>
+    <ul class="list-disc list-inside text-zinc-300 mt-2">
+        {% for warning in warnings %}<li>{{ warning }}</li>{% endfor %}
+    </ul>
+</div>
+{% endif %}
+
+<p class="text-sm text-zinc-500 mb-6">
+    {{ history_days }} jours d'historique, {{ metrics | length }} métriques.
+</p>
+
+<!-- Tabs -->
+<div x-data="{ tab: 'forecast' }" class="mb-8">
+    <div class="flex gap-2 mb-6">
+        {% for key, name in [('forecast', '🔮 Forecast'), ('history', '📊 Historique'), ('data', '📋 Données brutes')] %}
+        <button type="button"
+                x-on:click="tab = '{{ key }}'"
+                x-bind:class="tab === '{{ key }}' ? 'bg-gradient-to-r from-primary to-secondary text-white' : 'bg-surface text-zinc-400 hover:bg-surface-light'"
+                class="px-4 py-2 rounded-lg font-medium transition-colors">{{ name }}</button>
+        {% endfor %}
+    </div>
+
+    <!-- Forecast tab -->
+    <div x-show="tab === 'forecast'">
+        {% if not targets %}
+        <p class="bg-surface rounded-xl p-6 border border-zinc-800 text-zinc-400">
+            Aucune métrique n'a assez de points pour une prévision. Chargez un historique plus long.
+        </p>
+        {% else %}
+        <form hx-post="/artist/{{ uuid }}/forecast"
+              hx-encoding="multipart/form-data"
+              hx-target="#forecast-result"
+              hx-indicator="#forecast-loading"
+              hx-disabled-elt=".run-button"
+              x-data="{ target: '{{ targets[0].column }}', model: '{{ default_model }}' }"
+              class="space-y-6 mb-6">
+            <div class="bg-surface rounded-xl p-6 border border-zinc-800">
+                <div class="flex items-end gap-6 flex-wrap">
+                    <div>
+                        <label for="target" class="block text-sm text-zinc-400 mb-2">Métrique à prévoir</label>
+                        <select id="target" name="target" x-model="target" class="bg-zinc-900 border border-zinc-700 rounded-lg px-4 py-2">
+                            {% for metric in targets %}
+                            <option value="{{ metric.column }}">{{ metric.label }} ({{ metric.points }} pts)</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label for="model" class="block text-sm text-zinc-400 mb-2">Modèle</label>
+                        <select id="model" name="model" x-model="model" class="bg-zinc-900 border border-zinc-700 rounded-lg px-4 py-2">
+                            {% for spec in models %}
+                            <option value="{{ spec.key }}">{{ spec.label }} · {{ spec.author }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label for="horizon" class="block text-sm text-zinc-400 mb-2">Horizon (jours)</label>
+                        <input id="horizon" name="horizon" type="number" min="1" max="{{ max_horizon }}" value="90" required
+                               class="w-28 bg-zinc-900 border border-zinc-700 rounded-lg px-4 py-2">
+                    </div>
+                    <div>
+                        <label for="context" class="block text-sm text-zinc-400 mb-2">Contexte lu par le modèle</label>
+                        <select id="context" name="context" class="bg-zinc-900 border border-zinc-700 rounded-lg px-4 py-2">
+                            <option value="max" selected>Tout l'historique</option>
+                            {% for days, name in [(1095, '3 ans'), (730, '2 ans'), (365, '1 an'), (90, '90 jours')] if days < history_days %}
+                            <option value="{{ days }}">{{ name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                {% for spec in models %}
+                <p x-show="model === '{{ spec.key }}'" x-cloak class="text-sm text-zinc-500 mt-4">
+                    {{ spec.note }} {{ spec.parameters }} de paramètres,
+                    {% if spec.max_context %}jusqu'à {{ '{:,}'.format(spec.max_context).replace(',', ' ') }} jours de contexte.{% else %}limite de contexte non documentée.{% endif %}
+                    Licence : {{ spec.license }}. Premier usage : {{ spec.download_mb }} Mo à télécharger.
+                </p>
+                {% endfor %}
+            </div>
+
+            <div class="bg-surface rounded-xl p-6 border border-zinc-800">
+                <h3 class="text-lg font-semibold">Covariables</h3>
+                <p class="text-zinc-500 text-sm mb-4">Ce que le modèle lit en plus de la métrique, pour y chercher des liens.</p>
+
+                <h4 class="text-sm font-medium text-zinc-300 mb-2">Connues dans le passé et le futur</h4>
+                <label class="flex items-center gap-2 text-sm text-zinc-300">
+                    <input type="checkbox" name="use_events" value="true" checked>
+                    Calendrier des sorties, concerts et promos (à compléter plus bas)
+                </label>
+                <div class="mt-3 text-sm">
+                    <label for="custom_file" class="text-zinc-300">Vos propres covariables (CSV)</label>
+                    <input id="custom_file" type="file" name="custom_file" accept=".csv,text/csv" class="block mt-1 text-zinc-400">
+                    <p class="text-zinc-500 mt-1">
+                        Une colonne <code>date</code>, puis une colonne de nombres par covariable (budget pub, par exemple).
+                        Remplissez l'historique et tous les jours à prévoir.
+                    </p>
+                </div>
+
+                <h4 class="text-sm font-medium text-zinc-300 mt-6 mb-2">Connues dans le passé seulement</h4>
+                <div class="grid grid-cols-2 lg:grid-cols-3 gap-2 text-sm">
+                    {% for metric in metrics %}
+                    <label class="flex items-center gap-2 text-zinc-300" x-show="target !== '{{ metric.column }}'">
+                        <input type="checkbox" name="covariates" value="{{ metric.column }}">
+                        {{ metric.label }} <span class="text-zinc-500">{{ metric.points }} pts</span>
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <p class="text-sm text-zinc-500">
+                Plus de contexte ou de covariables n'est pas toujours mieux : cela dépend de l'artiste. Le test sur le passé
+                compare les réglages sur des périodes déjà écoulées.
+            </p>
+            <div class="flex items-center gap-3 flex-wrap">
+                <button type="submit"
+                        class="run-button bg-gradient-to-r from-primary to-secondary text-white font-semibold px-6 py-2 rounded-lg hover:opacity-90 transition-opacity">
+                    🚀 Prévoir
+                </button>
+                <button type="submit"
+                        hx-post="/artist/{{ uuid }}/backtest"
+                        hx-encoding="multipart/form-data"
+                        hx-target="#backtest-result"
+                        hx-indicator="#forecast-loading"
+                        hx-disabled-elt=".run-button"
+                        class="run-button bg-surface-light hover:bg-zinc-700 border border-zinc-700 px-6 py-2 rounded-lg transition-colors">
+                    🧪 Tester ces réglages sur le passé
+                </button>
+            </div>
+        </form>
+
+        <div id="forecast-loading" class="htmx-indicator">
+            <div class="bg-surface rounded-xl p-8 border border-zinc-800 text-center mb-6" role="status">
+                <div class="spinner inline-block mb-3"></div>
+                <p class="text-zinc-300">Calcul en cours...</p>
+                <p class="text-sm text-zinc-500 mt-2">
+                    De quelques secondes à quelques minutes sans carte graphique, selon le modèle et le nombre de covariables.
+                    Le premier usage d'un modèle le télécharge.
+                </p>
+            </div>
+        </div>
+        <div id="forecast-result" class="mb-6"></div>
+        <div id="backtest-result" class="mb-6"></div>
+        <div id="events">{% include "partials/events.html" %}</div>
+        {% endif %}
+    </div>
+
+    <!-- History tab -->
+    <div x-show="tab === 'history'" x-cloak>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {% for metric in metrics %}
+            <div class="bg-surface rounded-xl p-5 border border-zinc-800">
+                <p class="text-zinc-400 text-sm">{{ metric.label }}</p>
+                <p class="mb-3">
+                    <span class="text-2xl font-bold">{{ metric.last | format_number }}</span>
+                    {% if metric.change is not none %}
+                    <span class="text-sm {{ 'text-green-400' if metric.change > 0 else 'text-red-400' if metric.change < 0 else 'text-zinc-400' }}">
+                        {{ "%+.1f" | format(metric.change) }}% (30j)
+                    </span>
+                    {% endif %}
+                    <span class="text-xs text-zinc-500">au {{ metric.last_date | date_fr }}</span>
+                </p>
+                <div style="height: 160px;"><canvas id="history-{{ metric.column }}" role="img" aria-label="Évolution : {{ metric.label }}"></canvas></div>
+                <p class="text-xs text-zinc-500 mt-2">{{ metric.points }} points depuis le {{ metric.first_date | date_fr }}</p>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Data tab -->
+    <div x-show="tab === 'data'" x-cloak>
+        <div class="bg-surface rounded-xl p-6 border border-zinc-800">
+            <div class="flex justify-between items-center mb-4">
+                <p class="text-zinc-400 text-sm">
+                    Les {{ raw_rows | length }} derniers jours sur {{ raw_total }}. Le CSV contient tout.
+                </p>
+                <a href="/artist/{{ uuid }}/export-csv?lookback={{ lookback }}"
+                   class="bg-surface-light hover:bg-zinc-700 px-4 py-2 rounded-lg text-sm transition-colors">
+                    📥 Télécharger CSV
+                </a>
+            </div>
+            <div class="overflow-auto max-h-96">
+                <table class="w-full text-sm whitespace-nowrap">
+                    <thead class="text-zinc-400 border-b border-zinc-800">
+                        <tr>
+                            <th class="text-left py-2 px-3">Date</th>
+                            {% for column in raw_columns %}<th class="text-right py-2 px-3">{{ column | metric_label }}</th>{% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in raw_rows %}
+                        <tr class="border-b border-zinc-800/50 hover:bg-surface-light">
+                            <td class="py-2 px-3">{{ row[0] | date_fr }}</td>
+                            {% for value in row[1:] %}<td class="text-right py-2 px-3">{{ '-' if value is none else value | format_number }}</td>{% endfor %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>drawHistory({{ metrics | map('chart_fields') | list | tojson }});</script>
