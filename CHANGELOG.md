@@ -1,5 +1,9 @@
 ## CHANGELOG - Tracks versions of the application and every change made
 
+## Unreleased
+### Added
+- `run.command`: one-click launcher for macOS (Apple Silicon), the equivalent of `run.bat`
+
 ## 0.3.0 - 30/12/2026
 ### Added
 - `run.bat`: one-click launcher for Windows, which installs everything it needs on the first run

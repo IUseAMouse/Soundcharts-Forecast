@@ -1,2 +1,4 @@
 # Windows needs these line endings, also in the zip made by GitHub
 *.bat text eol=crlf
+# macOS refuses a script with Windows line endings
+*.command text eol=lf
