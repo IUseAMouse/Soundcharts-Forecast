@@ -13,12 +13,12 @@ If Windows shows a blue "Windows protected your PC" window, click "More info", t
 
 ### macOS, in one click
 
-Requires an Apple Silicon Mac (M1 or later) with macOS 14 or later: PyTorch no longer supports Intel Macs.
+Requires an Apple Silicon Mac (M1 or later): PyTorch no longer supports Intel Macs.
 
 1. Download the project as a `.zip` and double-click it to extract it (Safari may already have done it).
 2. Double-click `run.command`. The first launch installs everything (Python included) and takes several minutes; the next ones only start the app.
 
-The first time, macOS refuses to open the file. Click "Done" (not "Move to Trash"), open System Settings > Privacy & Security, scroll down to "Security" and click "Open Anyway" next to `run.command`, then confirm with your password. The button stays for about an hour after the refusal. If macOS then asks whether Terminal may access the folder, click "Allow". Keep the Terminal window open while using the app, and close it to stop.
+The first time, macOS refuses to open the file. Click "Done" (not "Move to Trash"), open System Settings > Privacy & Security (System Preferences > Security & Privacy before macOS 13), scroll down to "Security" and click "Open Anyway" next to `run.command`, then confirm with your password. The button stays for about an hour after the refusal. If macOS then asks whether Terminal may access the folder, click "Allow". Keep the Terminal window open while using the app, and close it to stop.
 
 ### With uv
 

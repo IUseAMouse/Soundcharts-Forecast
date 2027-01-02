@@ -31,13 +31,9 @@ if [ ! -f pyproject.toml ]; then
     end 1
 fi
 
-# PyTorch has no build for Intel Macs, nor for macOS 13 and older. Under Rosetta, uname says x86_64.
+# PyTorch has no build for Intel Macs. Under Rosetta, uname says x86_64.
 if [ "$(uname -m)" != arm64 ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ]; then
     echo "Ce Mac a un processeur Intel : l'application a besoin d'un Mac Apple Silicon (puce M1 ou plus récente)."
-    end 1
-fi
-if [ "$(sw_vers -productVersion | cut -d. -f1)" -lt 14 ]; then
-    echo "L'application a besoin de macOS 14 ou plus récent : faites la mise à jour dans Réglages Système > Général."
     end 1
 fi
 

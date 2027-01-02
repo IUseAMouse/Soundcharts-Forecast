@@ -3,6 +3,8 @@
 ## Unreleased
 ### Added
 - `run.command`: one-click launcher for macOS (Apple Silicon), the equivalent of `run.bat`
+### Changed
+- PyTorch 2.11 on macOS, the last release built for macOS 13 and older (2.13 on Windows)
 
 ## 0.3.0 - 30/12/2026
 ### Added

@@ -19,6 +19,8 @@ dependencies = [
     "pydantic>=2.10.0",
     "numpy>=2.3.0",
     "torch>=2.8.0",
+    # PyTorch 2.12 and later only build for macOS 14 and newer; 2.11 runs from macOS 11
+    "torch<2.12 ; sys_platform == 'darwin'",
     "huggingface-hub>=1.0",
     # 5.27 ships metadata that uv 0.6 cannot read
     "transformers>=5.0,<5.27",
